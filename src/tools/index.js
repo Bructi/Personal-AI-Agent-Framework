@@ -1,0 +1,21 @@
+import { ToolRegistry } from './registry.js';
+import { createCalculatorTool } from './calculator.js';
+import { createFileReaderTool } from './fileReader.js';
+import { createWebSearchTool } from './webSearch.js';
+import { createMemoryTools } from './memoryTools.js';
+import { createImageGeneratorTool } from './imageGenerator.js';
+import { createVideoGeneratorTool } from './videoGenerator.js';
+
+export function createDefaultToolRegistry({ config, memoryStore, fetchImpl = fetch }) {
+  const registry = new ToolRegistry({ memoryStore });
+  registry.register(createCalculatorTool());
+  registry.register(createFileReaderTool({ projectRoot: config.projectRoot }));
+  registry.register(createWebSearchTool({ searchConfig: config.search, fetchImpl }));
+  for (const tool of createMemoryTools(memoryStore)) {
+    registry.register(tool);
+  }
+  const imageTool = createImageGeneratorTool({ config, fetchImpl });
+  registry.register(imageTool);
+  registry.register(createVideoGeneratorTool({ config, fetchImpl, imageTool }));
+  return registry;
+}

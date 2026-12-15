@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Personal AI Agent Framework</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="3" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
+        <rect x="13" y="3" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
+        <rect x="3" y="13" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
+        <circle cx="17" cy="17" r="4" fill="var(--primary)"/>
+      </svg>
+      <h1>Personal AI Agent</h1>
+      <span id="status-badge" class="badge">Connecting…</span>
+    </div>
+
+    <div class="controls">
+      <div class="segmented" role="group" aria-label="Agent mode">
+        <button type="button" class="seg-btn active" data-mode="single">Single Agent</button>
+        <button type="button" class="seg-btn" data-mode="multi">Multi-Agent</button>
+      </div>
+      <select id="mode-select" class="sr-only" aria-hidden="true" tabindex="-1">
+        <option value="single">Single Agent</option>
+        <option value="multi">Multi-Agent Manager</option>
+      </select>
+      <button id="history-btn" type="button" class="btn-secondary">History</button>
+      <button id="connectors-btn" type="button" class="btn-secondary">Connectors (100)</button>
+      <button id="roster-btn" type="button" class="btn-secondary">Agents (200)</button>
+      <button id="inspector-toggle-btn" type="button" class="btn-secondary" title="Toggle Inspector panel">Hide Inspector</button>
+      <button id="theme-btn" type="button" class="btn-secondary" title="Switch theme">Linear Dark</button>
+      <button id="new-chat-btn" type="button" class="btn-secondary">New Session</button>
+    </div>
+  </header>
+
+  <div id="connectors-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectors-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="connectors-title">Plugins &amp; Connectors (100)</h2>
+          <p class="modal-sub">Enable external integrations for your agents. API keys stay strictly in .env; write actions require approval.</p>
+        </div>
+        <button id="connectors-close-btn" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div id="google-auth-bar" class="modal-filters">
+        <span id="google-auth-status" class="modal-sub">Google Workspace: Checking…</span>
+        <a id="google-playground-link" class="btn-secondary" href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener noreferrer">Get Free Token</a>
+        <input id="google-token-input" type="password" placeholder="Paste OAuth token (optional for public Docs/Sheets)…" />
+        <button id="google-auth-btn" type="button" class="btn-primary">Connect Google</button>
+      </div>
+      <div class="modal-filters">
+        <input id="connectors-search" type="search" placeholder="Search 100 connectors (e.g. GitHub, Context7, Slack, Supabase, Wikipedia)…" />
+        <select id="connectors-category">
+          <option value="">All Categories</option>
+        </select>
+      </div>
+      <div id="connectors-grid" class="roster-grid"></div>
+    </div>
+  </div>
+
+  <div id="history-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="history-title">Saved Conversations</h2>
+          <p class="modal-sub">All conversations are saved locally as JSON files. Click any session to resume it.</p>
+        </div>
+        <button id="history-close-btn" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div id="history-grid" class="roster-grid"></div>
+    </div>
+  </div>
+
+  <div id="roster-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="roster-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="roster-title">Specialist Agent Roster</h2>
+          <p id="roster-subtitle" class="modal-sub">Select a specialist for Single-Agent mode, or use Multi-Agent Manager to orchestrate them automatically.</p>
+        </div>
+        <button id="roster-close-btn" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div class="modal-filters">
+        <input id="roster-search" type="search" placeholder="Search by codename, ID, or skill…" />
+        <select id="roster-category">
+          <option value="">All Categories</option>
+        </select>
+        <button id="roster-reset-btn" type="button" class="btn-secondary">Default Assistant</button>
+      </div>
+      <div id="roster-grid" class="roster-grid"></div>
+    </div>
+  </div>
+
+  <main class="layout">
+    <section class="chat-panel" aria-label="Agent conversation">
+      <div id="active-agent-bar" class="multi-bar">
+        <span class="multi-label">Active Agent:</span>
+        <span id="active-agent-pill" class="specialist-pill">Default Assistant (All Tools)</span>
+      </div>
+
+      <div id="multi-bar" class="multi-bar hidden">
+        <span class="multi-label">Orchestrator</span>
+        <span class="specialist-pill">200-Agent Roster Ready</span>
+        <span class="specialist-pill">search_agents</span>
+        <span class="specialist-pill">delegate_task</span>
+      </div>
+
+      <div id="messages" class="messages" role="log" aria-live="polite">
+        <div class="empty-state">
+          <h2>Ready to assist</h2>
+          <p>Run tasks with the Calculator, sandboxed File Reader, Web Search, and JSON Memory—or switch to Multi-Agent to delegate across specialists.</p>
+          <div class="starter-grid">
+            <button type="button" class="starter-btn" data-prompt="Calculate (42 * 18) + sqrt(144) using the calculator tool.">
+              <span class="starter-title">Calculator</span>
+              <span class="starter-desc">Compute (42 * 18) + sqrt(144)</span>
+            </button>
+            <button type="button" class="starter-btn" data-prompt="Read docs/PRD.md and summarize the core architecture.">
+              <span class="starter-title">Project File Reader</span>
+              <span class="starter-desc">Summarize docs/PRD.md</span>
+            </button>
+            <button type="button" class="starter-btn" data-prompt="Search the web for the latest Node.js 24 features.">
+              <span class="starter-title">Web Search</span>
+              <span class="starter-desc">Query Tavily for Node.js 24</span>
+            </button>
+            <button type="button" class="starter-btn" data-prompt="Save a memory key 'project_status' with value 'prototype_verified'.">
+              <span class="starter-title">JSON Memory</span>
+              <span class="starter-desc">Persist a key-value entry</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="approval-banner" class="approval-banner hidden" role="alert">
+        <div class="approval-text">
+          <strong>Approval Required</strong>
+          <p id="approval-details"></p>
+        </div>
+        <div class="approval-actions">
+          <button id="approve-btn" type="button" class="btn-primary">Approve</button>
+          <button id="reject-btn" type="button" class="btn-danger">Reject</button>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <form id="chat-form" class="chat-form">
+          <textarea id="prompt-input" rows="1" placeholder="Send an instruction… (Enter to send, Shift+Enter for newline)" required></textarea>
+          <button id="send-btn" type="submit" class="btn-primary">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector panel" tabindex="0"></div>
+
+    <aside class="inspector-panel" aria-label="Execution inspector">
+      <div class="inspector-header">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="tools" role="tab" aria-selected="true">Tool Trace</button>
+          <button class="tab" data-tab="memory" role="tab" aria-selected="false">JSON Memory</button>
+          <button class="tab" data-tab="logs" role="tab" aria-selected="false">Audit Logs</button>
+        </div>
+        <button id="refresh-btn" type="button" class="btn-ghost" title="Refresh memory & logs">Refresh</button>
+      </div>
+      <div id="tab-tools" class="tab-content active"></div>
+      <div id="tab-memory" class="tab-content"></div>
+      <div id="tab-logs" class="tab-content"></div>
+    </aside>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.4/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.0/dist/purify.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.0/dist/mermaid.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

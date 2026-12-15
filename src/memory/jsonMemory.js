@@ -1,0 +1,181 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function sanitizeId(id) {
+  if (typeof id !== 'string' || !SAFE_ID_PATTERN.test(id)) {
+    throw new Error(`Invalid conversation ID: "${id}"`);
+  }
+  return id;
+}
+
+async function ensureDir(dirPath) {
+  await fs.mkdir(dirPath, { recursive: true });
+}
+
+async function readJsonFile(filePath, fallback) {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    return JSON.parse(raw);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return fallback;
+    }
+    throw error;
+  }
+}
+
+async function writeJsonFile(filePath, data) {
+  await ensureDir(path.dirname(filePath));
+  const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  await fs.writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await fs.rename(tempPath, filePath);
+}
+
+/**
+ * JSON-file-backed store for conversations, key-value memory, and tool audit logs.
+ */
+export class JsonMemoryStore {
+  constructor(dataDir) {
+    this.dataDir = path.resolve(dataDir);
+    this.conversationsDir = path.join(this.dataDir, 'conversations');
+    this.memoryFile = path.join(this.dataDir, 'memory', 'store.json');
+    this.logFile = path.join(this.dataDir, 'logs', 'tool-calls.jsonl');
+  }
+
+  conversationPath(conversationId) {
+    const safeId = sanitizeId(conversationId);
+    return path.join(this.conversationsDir, `${safeId}.json`);
+  }
+
+  async getConversation(conversationId) {
+    const filePath = this.conversationPath(conversationId);
+    const existing = await readJsonFile(filePath, null);
+    if (existing) {
+      return existing;
+    }
+    const now = new Date().toISOString();
+    return {
+      id: sanitizeId(conversationId),
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      pendingApproval: null
+    };
+  }
+
+  async saveConversation(conversation) {
+    const safeId = sanitizeId(conversation.id);
+    const updated = {
+      ...conversation,
+      id: safeId,
+      updatedAt: new Date().toISOString(),
+      messages: [...(conversation.messages ?? [])]
+    };
+    await writeJsonFile(this.conversationPath(safeId), updated);
+    return updated;
+  }
+
+  async listConversations() {
+    await ensureDir(this.conversationsDir);
+    const entries = await fs.readdir(this.conversationsDir, { withFileTypes: true });
+    const ids = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name.slice(0, -5));
+    return ids.sort();
+  }
+
+  async listConversationSummaries() {
+    const ids = await this.listConversations();
+    const summaries = [];
+    for (const id of ids) {
+      // Skip internal multi-agent sub-conversations from top-level history
+      if (id.includes('_researcher_') || id.includes('_analyst_') || id.includes('_writer_')) {
+        continue;
+      }
+      const conv = await readJsonFile(this.conversationPath(id), null);
+      if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) {
+        continue;
+      }
+      const firstUser = conv.messages.find((m) => m.role === 'user' && typeof m.content === 'string');
+      const title = firstUser
+        ? firstUser.content.trim().slice(0, 64) + (firstUser.content.trim().length > 64 ? '…' : '')
+        : id;
+      summaries.push({
+        id: conv.id,
+        title,
+        updatedAt: conv.updatedAt ?? conv.createdAt,
+        messageCount: conv.messages.length
+      });
+    }
+    return summaries.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  }
+
+  async getAllMemory() {
+    return readJsonFile(this.memoryFile, {});
+  }
+
+  async getMemoryKey(key) {
+    if (typeof key !== 'string' || !key.trim()) {
+      throw new Error('Memory key must be a non-empty string');
+    }
+    const store = await this.getAllMemory();
+    return Object.hasOwn(store, key) ? store[key] : null;
+  }
+
+  async setMemoryKey(key, value) {
+    if (typeof key !== 'string' || !key.trim()) {
+      throw new Error('Memory key must be a non-empty string');
+    }
+    const store = await this.getAllMemory();
+    const existed = Object.hasOwn(store, key);
+    const nextStore = {
+      ...store,
+      [key]: {
+        value,
+        updatedAt: new Date().toISOString()
+      }
+    };
+    await writeJsonFile(this.memoryFile, nextStore);
+    return { key, existed, entry: nextStore[key] };
+  }
+
+  async deleteMemoryKey(key) {
+    if (typeof key !== 'string' || !key.trim()) {
+      throw new Error('Memory key must be a non-empty string');
+    }
+    const store = await this.getAllMemory();
+    if (!Object.hasOwn(store, key)) {
+      return { key, deleted: false };
+    }
+    const { [key]: _removed, ...rest } = store;
+    await writeJsonFile(this.memoryFile, rest);
+    return { key, deleted: true };
+  }
+
+  async appendToolLog(entry) {
+    await ensureDir(path.dirname(this.logFile));
+    const record = {
+      timestamp: new Date().toISOString(),
+      ...entry
+    };
+    await fs.appendFile(this.logFile, `${JSON.stringify(record)}\n`, 'utf8');
+    return record;
+  }
+
+  async readToolLogs(limit = 50) {
+    try {
+      const raw = await fs.readFile(this.logFile, 'utf8');
+      const lines = raw.split('\n').filter((line) => line.trim().length > 0);
+      const sliced = limit > 0 ? lines.slice(-limit) : lines;
+      return sliced.map((line) => JSON.parse(line));
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+  }
+}

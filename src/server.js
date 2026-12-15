@@ -1,0 +1,380 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { loadConfig } from './config.js';
+import { createLLMProvider } from './llm/provider.js';
+import { JsonMemoryStore } from './memory/jsonMemory.js';
+import { createDefaultToolRegistry } from './tools/index.js';
+import { Agent } from './agent/agent.js';
+import { createManagerAgent } from './multiagent/manager.js';
+import { loadAgentCatalog, searchAgentCatalog, getAgentFromCatalog } from './agents/catalog.js';
+import { createDefaultConnectorRegistry } from './connectors/catalog.js';
+import { GoogleOAuthManager } from './connectors/oauthGoogle.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+const MAX_BODY_BYTES = 1024 * 1024;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg'
+};
+
+const SAFE_MEDIA_FILE_PATTERN = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|mp4|mp3)$/;
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY'
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new Error('Request body too large');
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw.trim()) return {};
+  return JSON.parse(raw);
+}
+
+async function serveStatic(res, publicDir, requestPath) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(requestPath);
+  } catch {
+    sendJson(res, 400, { error: 'Invalid URL encoding' });
+    return;
+  }
+  const cleanPath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+  const resolved = path.resolve(publicDir, cleanPath);
+  const relative = path.relative(publicDir, resolved);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    sendJson(res, 403, { error: 'Forbidden' });
+    return;
+  }
+
+  try {
+    const content = await fs.readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    });
+    res.end(content);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+    throw error;
+  }
+}
+
+export function createAppServer({
+  config = loadConfig(),
+  llmProvider = null,
+  memoryStore = null,
+  fetchImpl = fetch,
+  publicDir = DEFAULT_PUBLIC_DIR,
+  catalog = loadAgentCatalog(),
+  connectorRegistry = null,
+  googleOAuthManager = null
+} = {}) {
+  const store = memoryStore ?? new JsonMemoryStore(config.dataDir);
+  const provider = llmProvider ?? createLLMProvider(config.llm);
+  const baseRegistry = createDefaultToolRegistry({ config, memoryStore: store, fetchImpl });
+  const googleOAuth = googleOAuthManager ?? new GoogleOAuthManager({
+    dataDir: config.dataDir,
+    googleOAuth: config.googleOAuth,
+    fetchImpl
+  });
+  const connectors = connectorRegistry ?? createDefaultConnectorRegistry({ config, fetchImpl, googleOAuth });
+
+  const buildAgent = async (mode, agentId = null) => {
+    const registry = await connectors.createCombinedToolRegistry(baseRegistry, store);
+    if (mode === 'multi') {
+      return createManagerAgent({
+        llmProvider: provider,
+        baseToolRegistry: registry,
+        memoryStore: store,
+        maxSteps: config.maxSteps,
+        catalog
+      });
+    }
+    if (agentId) {
+      const entry = getAgentFromCatalog(catalog, agentId);
+      if (!entry) {
+        const err = new Error(`Unknown agentId: "${agentId}"`);
+        err.statusCode = 404;
+        throw err;
+      }
+      const connectorList = await connectors.list();
+      const enabledConnectorTools = connectorList
+        .filter((c) => c.enabled)
+        .flatMap((c) => c.tools.map((t) => t.name));
+      return new Agent({
+        name: entry.id,
+        systemPrompt: entry.systemPrompt,
+        llmProvider: provider,
+        toolRegistry: registry,
+        memoryStore: store,
+        allowedTools: [...entry.allowedTools, ...enabledConnectorTools],
+        maxSteps: config.maxSteps
+      });
+    }
+    return new Agent({
+      name: 'assistant',
+      llmProvider: provider,
+      toolRegistry: registry,
+      memoryStore: store,
+      maxSteps: config.maxSteps
+    });
+  };
+
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const pathname = url.pathname;
+
+      if (req.method === 'GET' && pathname === '/api/health') {
+        sendJson(res, 200, {
+          ok: true,
+          provider: config.llm.provider,
+          model: config.llm.model,
+          maxSteps: config.maxSteps,
+          agentCount: catalog.length
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/agents') {
+        const query = url.searchParams.get('q') ?? '';
+        const category = url.searchParams.get('category') ?? '';
+        const matches = searchAgentCatalog(catalog, { query, category });
+        const categories = Array.from(new Set(catalog.map((a) => a.category))).sort();
+        sendJson(res, 200, {
+          total: catalog.length,
+          count: matches.length,
+          categories,
+          agents: matches.map((a) => ({
+            id: a.id,
+            codename: a.codename,
+            category: a.category,
+            description: a.description,
+            allowedTools: a.allowedTools,
+            source: a.source
+          }))
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/memory') {
+        const memory = await store.getAllMemory();
+        sendJson(res, 200, { memory });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/logs') {
+        const logs = await store.readToolLogs(50);
+        sendJson(res, 200, { logs });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/conversations') {
+        const conversations = await store.listConversationSummaries();
+        sendJson(res, 200, { conversations });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/api/conversations/')) {
+        const id = decodeURIComponent(pathname.slice('/api/conversations/'.length));
+        const conv = await store.getConversation(id);
+        if (conv.messages.length === 0 && !conv.pendingApproval) {
+          sendJson(res, 404, { error: `Conversation "${id}" not found` });
+          return;
+        }
+        sendJson(res, 200, conv);
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/status') {
+        sendJson(res, 200, await googleOAuth.getStatus());
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/start') {
+        const authUrl = googleOAuth.createAuthUrl();
+        res.writeHead(302, { Location: authUrl });
+        res.end();
+        return;
+      }
+
+      const enableGoogleConnectors = async () => {
+        for (const id of ['google-drive', 'google-sheets-slides', 'gmail', 'google-calendar']) {
+          if (connectors.connectors.has(id)) {
+            await connectors.setEnabled(id, true);
+          }
+        }
+      };
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/callback') {
+        const code = url.searchParams.get('code') ?? '';
+        const state = url.searchParams.get('state') ?? '';
+        await googleOAuth.handleCallback({ code, state });
+        await enableGoogleConnectors();
+        res.writeHead(302, { Location: '/?google_auth=connected' });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/google/token') {
+        const body = await readJsonBody(req);
+        if (typeof body.accessToken !== 'string' || !body.accessToken.trim()) {
+          sendJson(res, 400, { error: 'accessToken is required' });
+          return;
+        }
+        const status = await googleOAuth.saveManualToken({ accessToken: body.accessToken });
+        await enableGoogleConnectors();
+        sendJson(res, 200, status);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/google/logout') {
+        sendJson(res, 200, await googleOAuth.logout());
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/connectors') {
+        const [rawList, googleAuth] = await Promise.all([connectors.list(), googleOAuth.getStatus()]);
+        const list = rawList.map((c) => {
+          if (googleAuth.connected && (c.envVars ?? []).includes('GOOGLE_ACCESS_TOKEN')) {
+            return { ...c, configured: true };
+          }
+          return c;
+        });
+        const categories = Array.from(new Set(list.map((c) => c.category))).sort();
+        sendJson(res, 200, { total: list.length, categories, googleAuth, connectors: list });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname.startsWith('/api/connectors/') && pathname.endsWith('/credentials')) {
+        const id = decodeURIComponent(pathname.slice('/api/connectors/'.length, -'/credentials'.length));
+        const body = await readJsonBody(req);
+        const updated = await connectors.setCredentials(id, body.values ?? {});
+        sendJson(res, 200, { connector: updated });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname.startsWith('/api/connectors/') && pathname.endsWith('/toggle')) {
+        const id = decodeURIComponent(pathname.slice('/api/connectors/'.length, -'/toggle'.length));
+        const body = await readJsonBody(req);
+        if (typeof body.enabled !== 'boolean') {
+          sendJson(res, 400, { error: 'boolean enabled is required' });
+          return;
+        }
+        const updated = await connectors.setEnabled(id, body.enabled);
+        sendJson(res, 200, { connector: updated });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/chat') {
+        const body = await readJsonBody(req);
+        if (typeof body.message !== 'string' || !body.message.trim()) {
+          sendJson(res, 400, { error: 'message must be a non-empty string' });
+          return;
+        }
+        const mode = body.mode === 'multi' ? 'multi' : 'single';
+        const agent = await buildAgent(mode, body.agentId ?? null);
+        const result = await agent.run(body.message.trim(), {
+          ...(body.conversationId ? { conversationId: body.conversationId } : {})
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/approvals') {
+        const body = await readJsonBody(req);
+        if (!body.conversationId || !body.approvalId || typeof body.approved !== 'boolean') {
+          sendJson(res, 400, { error: 'conversationId, approvalId, and boolean approved are required' });
+          return;
+        }
+        const mode = body.mode === 'multi' ? 'multi' : 'single';
+        const agent = await buildAgent(mode, body.agentId ?? null);
+        const result = await agent.resolveApproval(body.conversationId, {
+          approvalId: body.approvalId,
+          approved: body.approved
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/media/')) {
+        const filename = pathname.slice('/media/'.length);
+        if (!SAFE_MEDIA_FILE_PATTERN.test(filename)) {
+          sendJson(res, 403, { error: 'Invalid media filename' });
+          return;
+        }
+        const mediaDir = config.media?.dir ?? path.join(config.dataDir, 'media');
+        const resolved = path.resolve(mediaDir, filename);
+        try {
+          const content = await fs.readFile(resolved);
+          const ext = path.extname(filename).toLowerCase();
+          res.writeHead(200, {
+            'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY'
+          });
+          res.end(content);
+        } catch (err) {
+          if (err.code === 'ENOENT') {
+            sendJson(res, 404, { error: 'Media not found' });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+
+      if (req.method === 'GET') {
+        const rawPath = (req.url ?? '/').split('?')[0];
+        await serveStatic(res, publicDir, rawPath);
+        return;
+      }
+
+      sendJson(res, 405, { error: 'Method not allowed' });
+    } catch (error) {
+      const status = error instanceof SyntaxError ? 400 : (error.statusCode ?? 500);
+      sendJson(res, status, { error: error instanceof Error ? error.message : 'Internal server error' });
+    }
+  });
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const config = loadConfig();
+  const server = createAppServer({ config });
+  server.listen(config.port, '127.0.0.1', () => {
+    console.log(`Personal AI Agent Framework listening at http://127.0.0.1:${config.port}`);
+  });
+}
