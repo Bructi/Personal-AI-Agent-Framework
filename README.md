@@ -1,61 +1,127 @@
 <div align="center">
 
-<img src="public/favicon.png" alt="Personal AI Agent Framework Mascot" width="96" height="96" />
+<img src="public/favicon.png" alt="Personal AI Agent Framework Mascot" width="112" height="112" />
 
 # Personal AI Agent Framework
 
-**A lightweight, zero-bloat AI Agent OS in plain JavaScript & Node.js** — featuring **200 specialist agents**, **100 plug-and-play connectors**, **multi-agent orchestration**, and a **Claude + Linear-inspired web studio**.
+### *Your pocket-sized, zero-bloat AI Agent OS — 200 Hero Specialists, 100 Connectors & Multi-Agent Orchestration in Plain JavaScript.*
 
-![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=node.js&logoColor=white)
-![Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-0-cc785c?style=flat-square)
-![Agents](https://img.shields.io/badge/Specialist%20Agents-200-5e6ad2?style=flat-square)
-![Connectors](https://img.shields.io/badge/Connectors-100-181715?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-36%20Passing-27a644?style=flat-square)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-0-cc785c?style=for-the-badge)](package.json)
+[![Agents](https://img.shields.io/badge/Hero%20Agents-200-5e6ad2?style=for-the-badge)](src/agents/catalog.js)
+[![Connectors](https://img.shields.io/badge/Connectors-100-181715?style=for-the-badge)](src/connectors/catalog.js)
+[![Tests](https://img.shields.io/badge/Tests-36%20Passing-27a644?style=for-the-badge)](tests/)
+
+[Why This Exists](#-why-personal-ai-agent-framework) • [Superpowers](#-superpowers-at-a-glance) • [Step-by-Step Setup](#-step-by-step-quick-start) • [How to Use](#-step-by-step-usage-guide) • [Architecture](#-architecture)
 
 </div>
 
 ---
 
-## Why Personal AI Agent Framework?
+## ✨ Why Personal AI Agent Framework?
 
-Most agent frameworks pull in hundreds of megabytes of dependencies, require TypeScript build pipelines, Docker, or local GPU setups before you can send a single prompt.
+Tired of heavyweight AI frameworks that demand **Docker containers, MongoDB clusters, TypeScript build steps, local GPUs, and 500MB of `node_modules`** just to run one tool call?
 
-**Personal AI Agent Framework** gives you a complete, hackable **AI Agent Workbench** out of the box:
-- **Zero external runtime dependencies** — powered by native Node.js (`fetch`, `node:http`, `fs/promises`, `node:test`).
-- **No Docker, No MongoDB, No TypeScript, No Local LLMs** — runs in seconds on any machine with Node.js 20+.
-- **Your keys stay yours** — all API keys live strictly in `.env` or server-side `data/connectors/secrets.json`, never exposed to the browser.
+Meet a **fast, hackable, adorable AI Agent Studio** built purely on **Node.js built-ins**:
 
----
-
-## What's Inside
-
-### 200 Hero-Codenamed Specialist Agents
-Switch between **Default Assistant** or any of **200 specialist agents** (searchable by codename, ID, or category in the **Agents (200)** modal), or let the **Multi-Agent Manager** automatically discover and delegate subtasks via `search_agents` + `delegate_task`:
-- **68 Imported Engineering & Review Specialists** (from `.agents/agents/`)
-- **132 Curated & Expansion Specialists** across Cloud & Infra, AI & Multimodal, Cybersecurity, Frontend/Mobile, Backend & Distributed Systems, Data & Analytics, DevTooling, QA, and Product/Growth.
-
-### 100 Plug-and-Play Connectors
-Open **Connectors (100)** in the UI to toggle integrations on/off or configure credentials without restarting:
-- **Works Immediately (Zero Key)**: `Context7` (live library docs), `GitHub` (public repo search & issues), `Wikipedia`, `arXiv`, `Hacker News`, `npm Registry`, `PyPI`, `Crates.io`, `Docker Hub`, `Open-Meteo`, `REST Countries`, `Frankfurter FX`, `CoinGecko`, `Open Library`, `PubMed`, `CrossRef`, `Hugging Face Hub`, `Reddit`, and shared/public **Google Docs & Sheets**.
-- **Google Workspace Ready**: Connect **Gmail** (`gmail_search` with subject, sender, date & snippet), **Google Calendar**, **Google Drive**, **Docs**, **Sheets**, and **Slides** via 1-click OAuth or Google OAuth Playground token.
-- **Full SaaS & Dev Stack**: `Slack`, `Notion`, `Supabase`, `Figma`, `Atlassian`, `Shopify`, `ElevenLabs`, `Canva`, `Microsoft 365`, `Vercel`, `Cloudflare`, `Linear`, `Sentry`, `Stripe`, `PostHog`, and 70+ more.
-
-### Built-In Core Tools & Media Generation
-- **Calculator**: Safe recursive-descent math parser (no `eval()`).
-- **Sandboxed File Reader**: Reads project files while blocking path traversal, symlink escapes, and `.env` secrets.
-- **Web Search**: Tavily & Brave Search API support.
-- **Persistent JSON Memory**: Key-value store + conversation history auto-saved in `data/` and restored across page reloads.
-- **Image & Video Generation**: `generate_image` (Gemini Imagen / Pollinations) and `generate_video` (Google Veo / local `ffmpeg` motion synthesis) rendered inline in chat.
-
-### Studio-Grade Web Interface
-- **Dual Themes**: **Editorial Light** (warm canvas + dark inspector) and **Linear Dark** (`#010102` + `#5e6ad2`), persisted in `localStorage`.
-- **Rich Output**: Sanitized GFM **Markdown**, **KaTeX** math (`$...$`, `$$...$$`), and auto-sanitized **Mermaid** diagrams.
-- **Resizable & Hideable Inspector**: Drag the splitter or toggle **Hide Inspector** to inspect **Tool Trace**, **JSON Memory**, and **Audit Logs**.
-- **Human-in-the-Loop Safety**: Destructive actions (memory overwrites/deletes, creating GitHub issues, posting Slack messages, creating calendar events) pause and require explicit **Approve / Reject** confirmation.
+| Traditional Agent Stacks | Personal AI Agent Framework |
+| :--- | :--- |
+| Heavyweight frameworks & dozens of transitive deps | **0 external runtime dependencies** (native `fetch`, `http`, `fs`, `node:test`) |
+| Complex local LLM / Docker / DB setup | **Runs in 5 seconds** with plain JSON file memory (`data/`) |
+| One generic chatbot | **200 Hero-Codenamed Specialists** + **Multi-Agent Manager** |
+| Hardcoded integrations | **100 Toggleable Connectors** with zero-restart UI key config |
+| Plain text walls | **Markdown + KaTeX Math + Auto-Sanitized Mermaid + Inline Image/Video/Audio** |
 
 ---
 
-## Architecture
+## 🚀 Superpowers at a Glance
+
+### 🦸 200 Hero-Codenamed Specialist Agents
+Browse, search, and summon **200 specialists** from the **Agents (200)** modal—or let the **Multi-Agent Manager** discover and delegate to the right specialist automatically:
+
+| Squad | Sample Heroes | Superpower |
+| :--- | :--- | :--- |
+| **Architecture & Planning** | *The Visionary* (`architect`), *Blueprint*, *Strategist* | System design, scalability trade-offs, PRD/architecture specs |
+| **Security & AppSec** | *Aegis* (`security-reviewer`), *Paranoid*, *Vault*, *Sanitizer* | Threat modeling, XSS/CSRF/SSRF checks, secret hygiene |
+| **Research & Analysis** | *Scout* (`researcher`), *Cerebro* (`analyst`), *Scribe* (`writer`) | Grounded web search, verified math, crisp synthesis |
+| **Cloud, DevOps & Data** | *Helicarrier* (`kubernetes-architect`), *Tesseract*, *Index* | K8s, Docker, Terraform, SQL optimization, migrations |
+| **AI, QA & Product** | *Alchemist*, *Benchmark*, *Breaker*, *Canvas*, *Hammer* | Prompt tuning, evals, red-teaming, UI/UX, load testing |
+
+### 🔌 100 Plug-and-Play Connectors
+Toggle integrations live in **Connectors (100)**—only enabled connectors load into the agent's context:
+- **Zero-Key Ready Out of the Box**: `Context7` (live library docs), `GitHub` (public repo search & issues), `Wikipedia`, `arXiv`, `Hacker News`, `npm`, `PyPI`, `Crates.io`, `Docker Hub`, `Open-Meteo`, `REST Countries`, `Frankfurter FX`, `CoinGecko`, `Open Library`, `PubMed`, `CrossRef`, `Hugging Face Hub`, `Reddit`, plus **shared/public Google Docs & Sheets**.
+- **Google Workspace Ready**: **Gmail** (`gmail_search` with subject, sender, date & snippet), **Google Calendar**, **Google Drive**, **Docs**, **Sheets**, and **Slides**—connectable with a 1-click OAuth or free **Google OAuth Playground** token right inside the UI.
+- **Full SaaS & Cloud Stack**: `Slack`, `Notion`, `Supabase`, `Figma`, `Atlassian`, `Shopify`, `ElevenLabs`, `Canva`, `Microsoft 365`, `Vercel`, `Cloudflare`, `Linear`, `Sentry`, `Stripe`, `PostHog`, and 70+ more.
+
+### 🎨 Studio-Grade Web Interface
+- **Dual Themes**: **Editorial Light** (warm `#faf9f5` canvas + dark `#181715` inspector) and **Linear Dark** (`#010102` + `#5e6ad2`), saved in `localStorage`.
+- **Resizable & Hideable Inspector**: Drag the divider or click **Hide Inspector** (Copilot-style) to inspect **Tool Trace**, **JSON Memory**, and **Audit Logs**.
+- **Persistent Conversations**: Every chat is saved as JSON in `data/conversations/` and auto-restored on reload, with a **History** modal to jump back to any session.
+- **Rich Rendering**: GFM **Markdown**, **KaTeX** equations (`$...$`, `$$...$$`), auto-sanitized **Mermaid** diagrams, and inline **Images / MP4 Videos / MP3 Audio**.
+
+### 🛡️ Built-In Safety & Resilience
+- **No Frontend Secrets**: API keys stay in `.env` or server-side `data/connectors/secrets.json` (gitignored).
+- **Approval Gate**: Destructive actions (overwriting/deleting memory, creating GitHub issues, posting Slack messages, creating calendar events) pause for explicit **Approve / Reject** confirmation.
+- **Sandboxed File Reader**: Blocks path traversal, symlink escapes, and `.env` files.
+- **503/429 Auto-Retry & Fallback**: Exponential backoff retry + automatic Gemini model failover (`gemini-2.5-flash` → `gemini-3.0-flash` → `gemini-2.5-flash-lite`).
+
+---
+
+## 🛠️ Step-by-Step Quick Start
+
+### Step 1: Clone the Repository
+```bash
+git clone https://github.com/Bructi/Personal-AI-Agent-Framework.git
+cd Personal-AI-Agent-Framework
+```
+
+### Step 2: Configure Environment Variables
+```bash
+cp .env.example .env
+```
+Open `.env` and add your keys:
+```env
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_api_key
+SEARCH_API_KEY=your_tavily_or_brave_key   # optional, for web_search
+```
+*(Supports `openai` / OpenAI-compatible endpoints too—just set `LLM_PROVIDER=openai`, `LLM_API_KEY`, and `LLM_BASE_URL`.)*
+
+### Step 3: Install Dev Tooling (Optional `nodemon` Auto-Reload)
+```bash
+npm install
+```
+*(Zero runtime dependencies are installed—only `nodemon` as a `devDependency` for auto-restart on code edits.)*
+
+### Step 4: Start the Server
+```bash
+npm run dev    # auto-restarts on src/ and .env changes via nodemon
+# or: npm start
+```
+
+### Step 5: Open the Web Studio
+Open **`http://localhost:3000`** in your browser!
+
+---
+
+## 🎯 Step-by-Step Usage Guide
+
+1. **Try Single-Agent Mode**:
+   Click a starter prompt or ask:
+   > *"Use Context7 to show me the latest Tailwind CSS v4 setup with Vite."*
+2. **Summon Any of the 200 Specialists**:
+   Click **Agents (200)** → search `Aegis` (`security-reviewer`) or `The Visionary` (`architect`) → ask it to audit `src/server.js`.
+3. **Run Multi-Agent Orchestration**:
+   Switch the topbar toggle to **Multi-Agent** and ask:
+   > *"Find the best specialists to research Node.js 24 features, analyze performance gains, and draw a Mermaid flowchart of `src/agent/agent.js`."*
+4. **Connect Google Workspace (Zero Cloud Setup)**:
+   Click **Connectors (100)** → click **Get Free Token** (opens Google OAuth 2.0 Playground) → authorize Drive/Docs/Sheets/Gmail/Calendar → exchange for Access Token → paste into the **Google** bar and click **Connect**.
+5. **Generate Media**:
+   Ask the assistant or `Canvas` (`ui-ux-designer`) to generate an image or short MP4 clip—it renders inline with a download link.
+
+---
+
+## 🧩 Architecture
 
 ```mermaid
 flowchart LR
@@ -70,34 +136,10 @@ flowchart LR
 
 ---
 
-## Quick Start
-
-1. **Configure environment variables**:
-   ```bash
-   cp .env.example .env
-   ```
-   Set `LLM_PROVIDER=gemini` (or `openai`), your `GEMINI_API_KEY` (or `LLM_API_KEY`), and optionally `SEARCH_API_KEY`.
-
-2. **Install dev tooling (optional `nodemon` for auto-reload)**:
-   ```bash
-   npm install
-   ```
-
-3. **Run the server**:
-   ```bash
-   npm run dev   # auto-restarts on src/ and .env changes via nodemon
-   # or: npm start
-   ```
-
-4. **Open the Web Studio**:
-   Visit `http://localhost:3000`.
-
----
-
-## Project Structure
+## 📁 Project Structure
 
 ```text
-public/                  # Web UI (HTML, CSS themes, app.js, Mermaid sanitizer, favicon.png)
+public/                  # Web UI (HTML, themes, app.js, Mermaid sanitizer, favicon.png)
 src/
   config.js              # Environment config & safe defaults
   index.js               # Public library exports
@@ -115,9 +157,11 @@ docs/                    # PRD & Architecture docs
 
 ---
 
-## Testing
+## 🧪 Testing
 
 ```bash
 npm test
 npm run test:coverage
 ```
+
+All **36 tests across 14 suites** run natively on Node's built-in test runner (`node --test`).
