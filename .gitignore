@@ -5,3 +5,6 @@ data/
 node_modules/
 *.log
 misc/
+.antigravity/
+.claude/
+CLAUDE.md

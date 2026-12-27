@@ -42,6 +42,7 @@ export class JsonMemoryStore {
     this.dataDir = path.resolve(dataDir);
     this.conversationsDir = path.join(this.dataDir, 'conversations');
     this.memoryFile = path.join(this.dataDir, 'memory', 'store.json');
+    this.studioFile = path.join(this.dataDir, 'memory', 'studio-prefs.json');
     this.logFile = path.join(this.dataDir, 'logs', 'tool-calls.jsonl');
   }
 
@@ -214,5 +215,59 @@ export class JsonMemoryStore {
       }
       throw error;
     }
+  }
+
+  async getStudioState() {
+    const raw = await readJsonFile(this.studioFile, {});
+    return {
+      scratchpad: typeof raw.scratchpad === 'string' ? raw.scratchpad : '',
+      pinnedMoments: Array.isArray(raw.pinnedMoments) ? raw.pinnedMoments : [],
+      favoriteAgents: Array.isArray(raw.favoriteAgents) ? raw.favoriteAgents : []
+    };
+  }
+
+  async saveStudioState(patch = {}) {
+    const current = await this.getStudioState();
+    const next = {
+      scratchpad: typeof patch.scratchpad === 'string'
+        ? patch.scratchpad.slice(0, 20000)
+        : current.scratchpad,
+      pinnedMoments: Array.isArray(patch.pinnedMoments)
+        ? patch.pinnedMoments.slice(0, 100)
+        : current.pinnedMoments,
+      favoriteAgents: Array.isArray(patch.favoriteAgents)
+        ? Array.from(new Set(patch.favoriteAgents.filter((id) => typeof id === 'string' && id.trim()))).slice(0, 50)
+        : current.favoriteAgents
+    };
+    await writeJsonFile(this.studioFile, next);
+    return next;
+  }
+
+  async addPinnedMoment({ id, label = 'Assistant', text, conversationId = null }) {
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('Pinned text must be a non-empty string');
+    }
+    const current = await this.getStudioState();
+    const pinId = typeof id === 'string' && id.trim() ? id.trim() : crypto.randomUUID().slice(0, 12);
+    const entry = {
+      id: pinId,
+      label: String(label || 'Assistant').slice(0, 80),
+      text: text.slice(0, 8000),
+      conversationId: conversationId || null,
+      createdAt: new Date().toISOString()
+    };
+    const filtered = current.pinnedMoments.filter((p) => p.id !== pinId);
+    const saved = await this.saveStudioState({
+      pinnedMoments: [entry, ...filtered].slice(0, 100)
+    });
+    return { pin: entry, studio: saved };
+  }
+
+  async deletePinnedMoment(pinId) {
+    const current = await this.getStudioState();
+    const next = current.pinnedMoments.filter((p) => p.id !== pinId);
+    const removed = next.length !== current.pinnedMoments.length;
+    const saved = await this.saveStudioState({ pinnedMoments: next });
+    return { id: pinId, deleted: removed, studio: saved };
   }
 }

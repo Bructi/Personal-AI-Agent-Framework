@@ -167,4 +167,61 @@ describe('LLM Providers', () => {
     assert.deepEqual(tokens, ['Hello ', 'world']);
     assert.deepEqual(reasoning, ['Think']);
   });
+
+  it('OpenAICompatibleProvider.completeStream preserves partial content if upstream stream drops mid-response', async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Partial "}}]}\n\n'));
+      },
+      pull() {
+        throw new TypeError('terminated');
+      }
+    });
+
+    const provider = new OpenAICompatibleProvider({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:8129/v1',
+      model: 'local-test',
+      fetchImpl: async () => new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    });
+
+    const result = await provider.completeStream({
+      messages: [{ role: 'user', content: 'Hi' }]
+    });
+
+    assert.equal(result.content, 'Partial ');
+    assert.equal(result.finishReason, 'stream_interrupted');
+  });
+
+  it('OpenAICompatibleProvider.completeStream falls back to complete() when stream drops before any output', async () => {
+    let callCount = 0;
+    const provider = new OpenAICompatibleProvider({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:8129/v1',
+      model: 'local-test',
+      retryDelayMs: 0,
+      fetchImpl: async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          const brokenStream = new ReadableStream({
+            pull() {
+              throw new TypeError('network error');
+            }
+          });
+          return new Response(brokenStream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'Recovered cleanly' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 5 }
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+    });
+
+    const result = await provider.completeStream({
+      messages: [{ role: 'user', content: 'Hi' }]
+    });
+
+    assert.equal(callCount, 2);
+    assert.equal(result.content, 'Recovered cleanly');
+  });
 });

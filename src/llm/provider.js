@@ -63,7 +63,11 @@ function safeParseJson(rawArgs) {
   if (typeof rawArgs !== 'string' || !rawArgs.trim()) {
     return {};
   }
-  return JSON.parse(rawArgs);
+  try {
+    return JSON.parse(rawArgs);
+  } catch {
+    return { _raw: rawArgs };
+  }
 }
 
 function toOpenAIMessages(messages) {
@@ -212,51 +216,73 @@ export class OpenAICompatibleProvider extends BaseLLMProvider {
     let finishReason = null;
     let usage = {};
     const toolCallMap = new Map();
+    let streamInterruptedError = null;
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
 
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? '';
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
 
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
 
-        let chunk;
-        try {
-          chunk = JSON.parse(payload);
-        } catch {
-          continue;
-        }
-        if (chunk.usage) usage = chunk.usage;
+          let chunk;
+          try {
+            chunk = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          if (chunk.usage) usage = chunk.usage;
 
-        const choice = chunk.choices?.[0];
-        if (!choice) continue;
-        if (choice.finish_reason) finishReason = choice.finish_reason;
+          const choice = chunk.choices?.[0];
+          if (!choice) continue;
+          if (choice.finish_reason) finishReason = choice.finish_reason;
 
-        const delta = choice.delta ?? {};
-        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content && onReasoning) {
-          onReasoning(delta.reasoning_content);
-        }
-        if (typeof delta.content === 'string' && delta.content) {
-          content += delta.content;
-          if (onToken) onToken(delta.content);
-        }
-        if (Array.isArray(delta.tool_calls)) {
-          for (const tc of delta.tool_calls) {
-            const idx = tc.index ?? 0;
-            const existing = toolCallMap.get(idx) ?? { id: tc.id || `call_${idx}`, name: '', rawArgs: '' };
-            if (tc.id) existing.id = tc.id;
-            if (tc.function?.name) existing.name += tc.function.name;
-            if (typeof tc.function?.arguments === 'string') existing.rawArgs += tc.function.arguments;
-            toolCallMap.set(idx, existing);
+          const delta = choice.delta ?? {};
+          if (typeof delta.reasoning_content === 'string' && delta.reasoning_content && onReasoning) {
+            onReasoning(delta.reasoning_content);
+          }
+          if (typeof delta.content === 'string' && delta.content) {
+            content += delta.content;
+            if (onToken) onToken(delta.content);
+          }
+          if (Array.isArray(delta.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+              const idx = tc.index ?? 0;
+              const existing = toolCallMap.get(idx) ?? { id: tc.id || `call_${idx}`, name: '', rawArgs: '' };
+              if (tc.id) existing.id = tc.id;
+              if (tc.function?.name) existing.name += tc.function.name;
+              if (typeof tc.function?.arguments === 'string') existing.rawArgs += tc.function.arguments;
+              toolCallMap.set(idx, existing);
+            }
           }
         }
+      }
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') {
+        throw err;
+      }
+      streamInterruptedError = err;
+    } finally {
+      try {
+        await reader.cancel();
+      } catch {
+        // Ignore reader cancel errors on already-closed streams
+      }
+    }
+
+    if (streamInterruptedError) {
+      if (content.trim().length > 0 || toolCallMap.size > 0) {
+        finishReason = finishReason || 'stream_interrupted';
+      } else {
+        return this.complete({ messages, tools, temperature, maxTokens, signal });
       }
     }
 

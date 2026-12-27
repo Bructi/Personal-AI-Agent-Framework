@@ -12,6 +12,8 @@ import { createManagerAgent } from './multiagent/manager.js';
 import { loadAgentCatalog, searchAgentCatalog, getAgentFromCatalog } from './agents/catalog.js';
 import { createDefaultConnectorRegistry } from './connectors/catalog.js';
 import { GoogleOAuthManager } from './connectors/oauthGoogle.js';
+import { searchPublicApis, executePublicApiUrl, LIVE_ENDPOINT_RECIPES } from './connectors/publicApis.js';
+import { selectSmartAllowedTools } from './tools/smartRouter.js';
 import { fetchWebPage } from './tools/browser.js';
 import { listWorkflows, saveCustomWorkflow, deleteCustomWorkflow } from './workflows/catalog.js';
 import { listProjectFiles, readProjectFileSafe } from './tools/workspaceFiles.js';
@@ -114,8 +116,22 @@ export function createAppServer({
   });
   const connectors = connectorRegistry ?? createDefaultConnectorRegistry({ config, fetchImpl, googleOAuth });
 
-  const buildAgent = async (mode, agentId = null, { fast = false } = {}) => {
-    const registry = await connectors.createCombinedToolRegistry(baseRegistry, store);
+  const buildAgent = async (mode, agentId = null, { fast = false, userMessage = '' } = {}) => {
+    const googleAuth = await googleOAuth.getStatus();
+    const googleConnected = Boolean(googleAuth?.connected);
+    const explicitPublicGoogleTools = new Set();
+    if (/docs\.google\.com\/document\//i.test(userMessage)) explicitPublicGoogleTools.add('gdocs_read');
+    if (/docs\.google\.com\/spreadsheets\//i.test(userMessage)) explicitPublicGoogleTools.add('gsheets_read');
+
+    const registry = await connectors.createCombinedToolRegistry(baseRegistry, store, {
+      onlyConfigured: true,
+      googleConnected,
+      allowToolNames: explicitPublicGoogleTools
+    });
+    const connectorList = await connectors.list({ googleConnected });
+    const allToolNames = Array.from(registry.tools.keys());
+    const allToolDefs = registry.listDefinitions();
+
     const commonOpts = {
       maxSteps: config.maxSteps,
       maxTokens: config.llm.maxTokens,
@@ -137,31 +153,46 @@ export function createAppServer({
         err.statusCode = 404;
         throw err;
       }
-      const connectorList = await connectors.list();
-      const enabledConnectorTools = connectorList
-        .filter((c) => c.enabled)
-        .flatMap((c) => c.tools.map((t) => t.name));
+      const smartAllowed = fast
+        ? []
+        : selectSmartAllowedTools({
+            userMessage,
+            availableToolNames: allToolNames,
+            toolDefinitions: allToolDefs,
+            connectorsList: connectorList,
+            googleConnected,
+            baseAllowedTools: entry.allowedTools
+          });
       return new Agent({
         name: entry.id,
         systemPrompt: entry.systemPrompt,
         llmProvider: provider,
         toolRegistry: registry,
         memoryStore: store,
-        allowedTools: fast ? [] : [...entry.allowedTools, ...enabledConnectorTools],
+        allowedTools: smartAllowed,
         ...commonOpts
       });
     }
+    const smartAllowed = fast
+      ? []
+      : selectSmartAllowedTools({
+          userMessage,
+          availableToolNames: allToolNames,
+          toolDefinitions: allToolDefs,
+          connectorsList: connectorList,
+          googleConnected
+        });
     return new Agent({
       name: 'assistant',
       llmProvider: provider,
       toolRegistry: registry,
       memoryStore: store,
-      ...(fast ? { allowedTools: [] } : {}),
+      allowedTools: smartAllowed,
       ...commonOpts
     });
   };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const pathname = url.pathname;
@@ -303,6 +334,33 @@ export function createAppServer({
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/studio') {
+        const studio = await store.getStudioState();
+        sendJson(res, 200, studio);
+        return;
+      }
+
+      if (req.method === 'PUT' && pathname === '/api/studio') {
+        const body = await readJsonBody(req);
+        const studio = await store.saveStudioState(body);
+        sendJson(res, 200, { ok: true, ...studio });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/studio/pins') {
+        const body = await readJsonBody(req);
+        const result = await store.addPinnedMoment(body);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/studio/pins/')) {
+        const id = decodeURIComponent(pathname.slice('/api/studio/pins/'.length));
+        const result = await store.deletePinnedMoment(id);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/auth/google/status') {
         sendJson(res, 200, await googleOAuth.getStatus());
         return;
@@ -383,6 +441,37 @@ export function createAppServer({
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/public-apis') {
+        const query = url.searchParams.get('q') ?? '';
+        const category = url.searchParams.get('category') ?? '';
+        const httpsOnly = url.searchParams.get('httpsOnly') === 'true';
+        const corsOnly = url.searchParams.get('corsOnly') === 'true';
+        const liveOnly = url.searchParams.get('liveOnly') === 'true';
+        const limit = Number(url.searchParams.get('limit') ?? 40);
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const result = searchPublicApis({ query, category, httpsOnly, corsOnly, liveOnly, limit, offset });
+        sendJson(res, 200, {
+          ...result,
+          presets: LIVE_ENDPOINT_RECIPES
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/public-apis/test') {
+        const body = await readJsonBody(req);
+        if (typeof body.url !== 'string' || !body.url.trim()) {
+          sendJson(res, 400, { error: 'url must be a non-empty string' });
+          return;
+        }
+        const result = await executePublicApiUrl(body.url, {
+          method: body.method || 'GET',
+          params: body.params ?? null,
+          fetchImpl
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/browser/fetch') {
         const body = await readJsonBody(req);
         if (typeof body.url !== 'string' || !body.url.trim()) {
@@ -400,12 +489,21 @@ export function createAppServer({
           sendJson(res, 400, { error: 'message must be a non-empty string' });
           return;
         }
+        req.setTimeout?.(0);
+        res.setTimeout?.(0);
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
           'X-Content-Type-Options': 'nosniff'
         });
+        res.flushHeaders?.();
+        try {
+          res.write(': connected\n\n');
+        } catch {
+          // Ignore write errors if client closed immediately
+        }
+
         const abortController = new AbortController();
         res.on('close', () => {
           if (!res.writableEnded) {
@@ -414,11 +512,29 @@ export function createAppServer({
         });
         const writeEvent = (eventName, payload) => {
           if (res.writableEnded || abortController.signal.aborted) return;
-          res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+          try {
+            res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+          } catch {
+            // Ignore socket write errors if client disconnected mid-write
+          }
         };
+
+        const heartbeat = setInterval(() => {
+          if (res.writableEnded || abortController.signal.aborted) return;
+          try {
+            res.write(': ping\n\n');
+          } catch {
+            // Ignore socket write errors after close
+          }
+        }, 15_000);
+        heartbeat.unref?.();
+
         try {
           const mode = body.mode === 'multi' ? 'multi' : 'single';
-          const agent = await buildAgent(mode, body.agentId ?? null, { fast: Boolean(body.fast) });
+          const agent = await buildAgent(mode, body.agentId ?? null, {
+            fast: Boolean(body.fast),
+            userMessage: body.message.trim()
+          });
           const result = await agent.run(body.message.trim(), {
             ...(body.conversationId ? { conversationId: body.conversationId } : {}),
             signal: abortController.signal,
@@ -432,6 +548,7 @@ export function createAppServer({
             writeEvent('error', { error: err instanceof Error ? err.message : 'Streaming failed' });
           }
         } finally {
+          clearInterval(heartbeat);
           if (!res.writableEnded) {
             res.end();
           }
@@ -445,12 +562,26 @@ export function createAppServer({
           sendJson(res, 400, { error: 'message must be a non-empty string' });
           return;
         }
-        const mode = body.mode === 'multi' ? 'multi' : 'single';
-        const agent = await buildAgent(mode, body.agentId ?? null, { fast: Boolean(body.fast) });
-        const result = await agent.run(body.message.trim(), {
-          ...(body.conversationId ? { conversationId: body.conversationId } : {})
+        req.setTimeout?.(0);
+        res.setTimeout?.(0);
+        const abortController = new AbortController();
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            abortController.abort(new Error('Client disconnected'));
+          }
         });
-        sendJson(res, 200, result);
+        const mode = body.mode === 'multi' ? 'multi' : 'single';
+        const agent = await buildAgent(mode, body.agentId ?? null, {
+          fast: Boolean(body.fast),
+          userMessage: body.message.trim()
+        });
+        const result = await agent.run(body.message.trim(), {
+          ...(body.conversationId ? { conversationId: body.conversationId } : {}),
+          signal: abortController.signal
+        });
+        if (!res.writableEnded) {
+          sendJson(res, 200, result);
+        }
         return;
       }
 
@@ -506,9 +637,19 @@ export function createAppServer({
       sendJson(res, 405, { error: 'Method not allowed' });
     } catch (error) {
       const status = error instanceof SyntaxError ? 400 : (error.statusCode ?? 500);
-      sendJson(res, status, { error: error instanceof Error ? error.message : 'Internal server error' });
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, status, { error: error instanceof Error ? error.message : 'Internal server error' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
+
+  // Disable Node's default 300s requestTimeout so long local LLM streams do not get cut mid-response
+  server.requestTimeout = 0;
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 70_000;
+  return server;
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

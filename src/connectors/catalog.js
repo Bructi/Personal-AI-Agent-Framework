@@ -3,6 +3,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { ConnectorRegistry } from './registry.js';
 import { createExpansionConnectors } from './expansionConnectors.js';
+import { fetchWithTimeout } from './publicApis.js';
+
+const CONNECTOR_TIMEOUT_MS = 10_000;
+const GOOGLE_WORKSPACE_TIMEOUT_MS = 8_000;
 
 function requireEnv(env, name, connectorName) {
   const val = (env[name] || '').trim();
@@ -28,8 +32,8 @@ async function optionalGoogleToken(env, googleOAuth) {
   return (env.GOOGLE_ACCESS_TOKEN || '').trim();
 }
 
-async function fetchJson(fetchImpl, url, init = {}, label = 'Connector API') {
-  const res = await fetchImpl(url, init);
+async function fetchJson(fetchImpl, url, init = {}, label = 'Connector API', timeoutMs = CONNECTOR_TIMEOUT_MS) {
+  const res = await fetchWithTimeout(fetchImpl, url, init, timeoutMs);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`${label} error (${res.status}): ${text.slice(0, 300)}`);
@@ -440,7 +444,7 @@ export function createBuiltinConnectors({ config, env = process.env, fetchImpl =
         },
         {
           name: 'gslides_read',
-          description: 'Read metadata and slide text from a Google Slides presentation.',
+          description: 'Read metadata and slide text from a Google Slides presentation (requires Google sign-in or public link sharing; fails fast if unresponsive).',
           parameters: {
             type: 'object',
             properties: { presentationId: { type: 'string' } },
@@ -448,13 +452,26 @@ export function createBuiltinConnectors({ config, env = process.env, fetchImpl =
           },
           destructive: false,
           async execute({ presentationId }) {
-            const token = await resolveGoogleToken(env, googleOAuth, 'Google Slides');
-            return fetchJson(
+            const token = await optionalGoogleToken(env, googleOAuth);
+            if (token) {
+              return fetchJson(
+                fetchImpl,
+                `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(presentationId)}`,
+                { headers: { Authorization: `Bearer ${token}` } },
+                'Google Slides',
+                GOOGLE_WORKSPACE_TIMEOUT_MS
+              );
+            }
+            const pubRes = await fetchWithTimeout(
               fetchImpl,
-              `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(presentationId)}`,
-              { headers: { Authorization: `Bearer ${token}` } },
-              'Google Slides'
+              `https://docs.google.com/presentation/d/${encodeURIComponent(presentationId)}/export/txt`,
+              {},
+              GOOGLE_WORKSPACE_TIMEOUT_MS
             );
+            if (!pubRes.ok) {
+              throw new Error('Google Slides requires Google sign-in for private presentations (or share the presentation as "Anyone with the link")');
+            }
+            return { presentationId, publicExport: true, content: (await pubRes.text()).slice(0, 12000) };
           }
         }
       ]

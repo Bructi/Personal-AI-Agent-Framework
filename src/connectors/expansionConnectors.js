@@ -1,11 +1,13 @@
+import { fetchWithTimeout } from './publicApis.js';
+
 function reqEnv(env, name, label) {
   const val = (env[name] || '').trim();
   if (!val) throw new Error(`${label} connector requires ${name} in .env`);
   return val;
 }
 
-async function apiJson(fetchImpl, url, init = {}, label = 'Connector') {
-  const res = await fetchImpl(url, init);
+async function apiJson(fetchImpl, url, init = {}, label = 'Connector', timeoutMs = 10_000) {
+  const res = await fetchWithTimeout(fetchImpl, url, init, timeoutMs);
   if (!res.ok) {
     throw new Error(`${label} error (${res.status}): ${(await res.text()).slice(0, 240)}`);
   }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="hearth">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -65,19 +65,49 @@
         </div>
       </div>
 
-      <div class="sidebar-dock">
-        <button id="roster-btn" type="button" class="dock-btn">
-          <span class="dock-label">Agents</span>
-          <span class="dock-pill">200</span>
-        </button>
-        <button id="connectors-btn" type="button" class="dock-btn">
-          <span class="dock-label">Connectors</span>
-          <span class="dock-pill">100</span>
-        </button>
-        <button id="theme-btn" type="button" class="dock-btn" title="Switch visual theme">
-          <span class="dock-label">Theme</span>
-          <span id="theme-label" class="dock-pill">Obsidian</span>
-        </button>
+      <div class="sidebar-dock-wrap">
+        <div id="theme-popover" class="theme-popover hidden" role="dialog" aria-label="Studio mood and comfort">
+          <div class="theme-popover-title">Studio Mood</div>
+          <div class="theme-swatches">
+            <button type="button" class="theme-swatch" data-theme-pick="hearth">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #16110E 50%, #E5A967 50%)"></span>
+              <span>Hearth</span>
+            </button>
+            <button type="button" class="theme-swatch" data-theme-pick="sage">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #F5F1E8 50%, #3E7B5C 50%)"></span>
+              <span>Sage</span>
+            </button>
+            <button type="button" class="theme-swatch" data-theme-pick="obsidian">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #0B0D12 50%, #7C9BFF 50%)"></span>
+              <span>Obsidian</span>
+            </button>
+            <button type="button" class="theme-swatch" data-theme-pick="ivory">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #FAF8F5 50%, #3B5BDB 50%)"></span>
+              <span>Ivory</span>
+            </button>
+          </div>
+          <div class="theme-popover-toggles">
+            <button id="sound-toggle-btn" type="button" class="comfort-toggle" aria-pressed="true">
+              <span>Soft Chimes</span>
+              <span id="sound-state-pill" class="comfort-pill">On</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sidebar-dock">
+          <button id="roster-btn" type="button" class="dock-btn">
+            <span class="dock-label">Agents</span>
+            <span class="dock-pill">200</span>
+          </button>
+          <button id="connectors-btn" type="button" class="dock-btn" title="100 Connectors + 1,496 Free No-Auth Public APIs">
+            <span class="dock-label">APIs &amp; Tools</span>
+            <span class="dock-pill">1.5k+</span>
+          </button>
+          <button id="theme-btn" type="button" class="dock-btn" title="Choose cozy theme & sound">
+            <span class="dock-label">Mood</span>
+            <span id="theme-label" class="dock-pill">Hearth</span>
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -118,6 +148,7 @@
 
         <div class="topbar-right">
           <span id="session-tokens-pill" class="telemetry-pill hidden" title="Session token usage">0 tok</span>
+          <button id="zen-btn" type="button" class="btn-ghost-bar" title="Cozy Zen Focus Mode (Ctrl+\)">Zen</button>
           <button id="cmd-palette-btn" type="button" class="btn-ghost-bar" title="Command Palette (Ctrl+K)">
             <span>Search</span>
             <kbd>⌘K</kbd>
@@ -131,9 +162,20 @@
         <section class="chat-panel" aria-label="Agent conversation">
           <div id="messages" class="messages" role="log" aria-live="polite">
             <div class="empty-state">
-              <div class="hero-badge">Personal AI Agent Studio</div>
-              <h2 class="hero-title">Orchestrate specialists, tools, and live integrations in one calm deck.</h2>
-              <p class="hero-subtitle">Summon any of 200 hero-codenamed agents, toggle 100 connectors, or launch a multi-agent playbook with full live execution telemetry.</p>
+              <div class="hero-top-row">
+                <div class="hero-badge">Personal AI Agent Studio</div>
+                <span id="cozy-greeting-pill" class="cozy-time-pill">Cozy Deck</span>
+              </div>
+              <h2 id="hero-title" class="hero-title">Settle in and orchestrate your ideas calmly.</h2>
+              <p class="hero-subtitle">Pick a friendly specialist below, summon any of 200 agents with <code>@</code>, or launch a one-click playbook.</p>
+
+              <div class="squad-row" aria-label="Quick specialist picks">
+                <button type="button" class="squad-pill" data-pick-agent="architect" title="Architecture & system design">The Visionary · Design</button>
+                <button type="button" class="squad-pill" data-pick-agent="code-simplifier" title="Refactor & simplify cleanly">Razor · Simplify</button>
+                <button type="button" class="squad-pill" data-pick-agent="docs-lookup" title="Research & clear explanations">Oracle · Docs</button>
+                <button type="button" class="squad-pill" data-pick-agent="doc-updater" title="Documentation & writing">Chronicle · Writer</button>
+                <button type="button" class="squad-pill" data-pick-agent="tdd-guide" title="Tests & edge-case confidence">Vanguard · Testing</button>
+              </div>
 
               <div class="starter-grid">
                 <button type="button" class="starter-btn" data-prompt="Perform an architecture and security review of src/server.js and src/tools/fileReader.js, and draw a Mermaid flowchart." data-mode="multi">
@@ -172,14 +214,23 @@
               <div id="autocomplete-popover" class="autocomplete-popover hidden" role="listbox" aria-label="Quick suggestions"></div>
               <div id="attachments-bar" class="attachments-bar hidden"></div>
               <form id="chat-form" class="chat-form">
-                <textarea id="prompt-input" rows="1" placeholder="Ask anything… Type @ for an agent, / for a playbook, or Ctrl+K to navigate" required></textarea>
+                <textarea id="prompt-input" rows="1" placeholder="Ask anything cozy or ambitious… Type @ for an agent, / for a playbook, or Ctrl+K" required></textarea>
                 <div class="composer-toolbar">
                   <div class="composer-tools">
                     <button id="attach-file-btn" type="button" class="composer-chip-btn" title="Attach a workspace file">+ File</button>
                     <button id="mention-agent-btn" type="button" class="composer-chip-btn" title="Mention a specialist agent">@ Hero</button>
                     <button id="slash-playbook-btn" type="button" class="composer-chip-btn" title="Insert a playbook">/ Playbook</button>
+                    <button id="inspire-btn" type="button" class="composer-chip-btn" title="Roll a fun or useful prompt idea">✨ Inspire</button>
+                    <select id="tone-select" class="tone-select" title="Reply voice & style" aria-label="Reply tone">
+                      <option value="">Tone: Balanced</option>
+                      <option value="cozy">Tone: Warm &amp; Clear</option>
+                      <option value="concise">Tone: Crisp &amp; Short</option>
+                      <option value="deep">Tone: Deep Dive</option>
+                      <option value="creative">Tone: Playful &amp; Creative</option>
+                    </select>
                   </div>
                   <div class="composer-submit">
+                    <button id="voice-btn" type="button" class="composer-chip-btn hidden" title="Speak your prompt">🎙 Voice</button>
                     <button id="stop-btn" type="button" class="btn-stop hidden" title="Stop current run">Stop</button>
                     <button id="send-btn" type="submit" class="btn-send" title="Send message (Enter)">
                       <span>Send</span>
@@ -202,6 +253,7 @@
             <div class="tabs" role="tablist">
               <button class="tab active" data-tab="tools" role="tab" aria-selected="true">Trace</button>
               <button class="tab" data-tab="browser" role="tab" aria-selected="false">Browser</button>
+              <button class="tab" data-tab="notes" role="tab" aria-selected="false">Notes</button>
               <button class="tab" data-tab="memory" role="tab" aria-selected="false">Memory</button>
               <button class="tab" data-tab="logs" role="tab" aria-selected="false">Logs</button>
               <button class="tab" data-tab="files" role="tab" aria-selected="false">Files</button>
@@ -224,6 +276,7 @@
             <div id="browser-reader" class="browser-reader hidden"></div>
           </div>
 
+          <div id="tab-notes" class="tab-content"></div>
           <div id="tab-memory" class="tab-content"></div>
           <div id="tab-logs" class="tab-content"></div>
           <div id="tab-files" class="tab-content"></div>
@@ -232,15 +285,23 @@
     </div>
   </div>
 
-  <!-- Connectors Modal -->
+  <!-- Connectors & Public APIs Modal -->
   <div id="connectors-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectors-title">
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2 id="connectors-title">Plugins &amp; Connectors (100)</h2>
-          <p class="modal-sub">Enable external integrations for your agents. Secrets stay strictly server-side; write actions require approval.</p>
+          <h2 id="connectors-title">Smart Connectors &amp; Free Public APIs</h2>
+          <p id="connectors-subtitle" class="modal-sub">Only configured &amp; intent-matched APIs are routed to your agent — plus 1,496 free no-key APIs ready out of the box.</p>
         </div>
         <button id="connectors-close-btn" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div class="modal-mode-tabs" role="tablist" aria-label="API directory view">
+        <button id="tab-mode-connectors" type="button" class="modal-mode-tab active" role="tab" aria-selected="true">Connectors (100)</button>
+        <button id="tab-mode-public-apis" type="button" class="modal-mode-tab" role="tab" aria-selected="false">Free Public APIs (1,496 · No Key)</button>
+        <label id="public-live-filter-wrap" class="live-only-toggle hidden">
+          <input id="public-live-only" type="checkbox" />
+          <span>Live JSON Presets Only</span>
+        </label>
       </div>
       <div id="google-auth-bar" class="modal-filters">
         <span id="google-auth-status" class="modal-sub">Google Workspace: Checking…</span>
@@ -264,7 +325,7 @@
       <div class="modal-head">
         <div>
           <h2 id="roster-title">Specialist Agent Roster (200)</h2>
-          <p id="roster-subtitle" class="modal-sub">Summon any specialist for Single-Agent mode, or use Multi-Agent mode to orchestrate them automatically.</p>
+          <p id="roster-subtitle" class="modal-sub">Summon any specialist for Single-Agent mode, star favorites (★), or use Multi-Agent mode to orchestrate automatically.</p>
         </div>
         <button id="roster-close-btn" type="button" class="btn-secondary">Close</button>
       </div>
@@ -273,6 +334,7 @@
         <select id="roster-category">
           <option value="">All Categories</option>
         </select>
+        <button id="roster-fav-filter" type="button" class="btn-secondary" aria-pressed="false">★ Favorites</button>
         <button id="roster-reset-btn" type="button" class="btn-secondary">Default Assistant</button>
       </div>
       <div id="roster-grid" class="roster-grid"></div>
@@ -326,7 +388,7 @@
   <div id="cmd-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Command Palette">
     <div class="cmd-card">
       <div class="cmd-input-wrap">
-        <input id="cmd-input" type="search" placeholder="Jump to an agent, playbook, connector, session, file, or action…" autocomplete="off" />
+        <input id="cmd-input" type="search" placeholder="Jump to an agent, playbook, connector, session, file, or mood…" autocomplete="off" />
         <kbd>ESC</kbd>
       </div>
       <div id="cmd-results" class="cmd-results"></div>

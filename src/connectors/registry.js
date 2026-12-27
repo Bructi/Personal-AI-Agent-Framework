@@ -89,13 +89,14 @@ export class ConnectorRegistry {
     await fs.rename(temp, this.stateFile);
   }
 
-  isConfigured(connector) {
+  isConfigured(connector, { googleConnected = false } = {}) {
     const required = connector.envVars ?? [];
     if (required.length === 0) return true;
+    if (googleConnected && required.includes('GOOGLE_ACCESS_TOKEN')) return true;
     return required.every((name) => Boolean((this.env[name] || '').trim()));
   }
 
-  async list() {
+  async list({ googleConnected = false } = {}) {
     await this.init();
     const out = [];
     for (const c of this.connectors.values()) {
@@ -106,7 +107,7 @@ export class ConnectorRegistry {
         category: c.category,
         description: c.description,
         envVars: c.envVars ?? [],
-        configured: this.isConfigured(c),
+        configured: this.isConfigured(c, { googleConnected }),
         enabled: this.enabledIds.has(c.id),
         tools: (c.tools ?? []).map((t) => ({
           name: t.name,
@@ -135,15 +136,18 @@ export class ConnectorRegistry {
     return all.find((c) => c.id === connectorId);
   }
 
-  async createCombinedToolRegistry(baseRegistry, memoryStore) {
+  async createCombinedToolRegistry(baseRegistry, memoryStore, { onlyConfigured = false, googleConnected = false, allowToolNames = null } = {}) {
     await this.init();
     const combined = new ToolRegistry({ memoryStore });
     for (const tool of baseRegistry.tools.values()) {
       combined.register(tool);
     }
+    const extraAllowed = allowToolNames instanceof Set ? allowToolNames : new Set(allowToolNames || []);
     for (const c of this.connectors.values()) {
       if (!this.enabledIds.has(c.id)) continue;
+      const configured = this.isConfigured(c, { googleConnected });
       for (const tool of c.tools ?? []) {
+        if (onlyConfigured && !configured && !extraAllowed.has(tool.name)) continue;
         combined.register(tool);
       }
     }

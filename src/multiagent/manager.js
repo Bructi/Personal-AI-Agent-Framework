@@ -6,7 +6,7 @@ import { loadAgentCatalog, searchAgentCatalog, getAgentFromCatalog } from '../ag
 const SPECIALIST_PROMPTS = {
   researcher: [
     'You are the Researcher specialist.',
-    'Gather accurate facts using web_search, web_browse, read_file, and memory_read.',
+    'Gather accurate facts using web_search, web_browse, public_api_search, public_api_call, read_file, and memory_read.',
     'Return concise, source-grounded findings.'
   ].join(' '),
   analyst: [
@@ -32,7 +32,7 @@ export function createSpecialistAgents({
       llmProvider,
       toolRegistry,
       memoryStore,
-      allowedTools: ['web_search', 'web_browse', 'read_file', 'memory_read'],
+      allowedTools: ['web_search', 'web_browse', 'public_api_search', 'public_api_call', 'read_file', 'memory_read'],
       maxSteps
     }),
     analyst: new Agent({

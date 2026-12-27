@@ -176,6 +176,7 @@ describe('Studio Features (Streaming Telemetry, Abort, CRUD, Workflows, Workspac
   });
 
   it('streams SSE tool_start, tool_end, and done events on /api/chat/stream', async () => {
+    assert.equal(server.requestTimeout, 0);
     const res = await fetch(`${baseUrl}/api/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -183,9 +184,47 @@ describe('Studio Features (Streaming Telemetry, Abort, CRUD, Workflows, Workspac
     });
     assert.equal(res.status, 200);
     const raw = await res.text();
+    assert.match(raw, /: connected/);
     assert.match(raw, /event: step/);
     assert.match(raw, /event: tool_start/);
     assert.match(raw, /event: tool_end/);
     assert.match(raw, /event: done/);
+  });
+
+  it('persists cozy studio scratchpad, favorite agents, and pinned moments', async () => {
+    const putRes = await fetch(`${baseUrl}/api/studio`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scratchpad: 'Ideas for cozy agent workflows',
+        favoriteAgents: ['architect', 'code-simplifier']
+      })
+    });
+    assert.equal(putRes.status, 200);
+    const putData = await putRes.json();
+    assert.equal(putData.scratchpad, 'Ideas for cozy agent workflows');
+    assert.deepEqual(putData.favoriteAgents, ['architect', 'code-simplifier']);
+
+    const pinRes = await fetch(`${baseUrl}/api/studio/pins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: 'The Visionary',
+        text: 'Keep the architecture calm and modular.'
+      })
+    });
+    assert.equal(pinRes.status, 200);
+    const { pin } = await pinRes.json();
+    assert.ok(pin.id);
+
+    const getRes = await fetch(`${baseUrl}/api/studio`);
+    const studio = await getRes.json();
+    assert.equal(studio.pinnedMoments.length, 1);
+
+    const delRes = await fetch(`${baseUrl}/api/studio/pins/${pin.id}`, { method: 'DELETE' });
+    assert.equal(delRes.status, 200);
+    const delData = await delRes.json();
+    assert.equal(delData.deleted, true);
+    assert.equal(delData.studio.pinnedMoments.length, 0);
   });
 });
