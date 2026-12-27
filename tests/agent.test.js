@@ -121,4 +121,39 @@ describe('Single-Agent execution loop', () => {
     assert.equal(result.steps, 3);
     assert.equal(result.toolCalls.length, 3);
   });
+
+  it('auto-continues when finishReason indicates token truncation and records agentFlow', async () => {
+    const provider = new MockProvider([
+      {
+        content: '<html><body>Part 1 ',
+        toolCalls: [],
+        finishReason: 'MAX_TOKENS',
+        usage: { promptTokenCount: 10, candidatesTokenCount: 20, totalTokenCount: 30 }
+      },
+      {
+        content: 'Part 2</body></html>',
+        toolCalls: [],
+        finishReason: 'STOP',
+        usage: { promptTokenCount: 15, candidatesTokenCount: 10, totalTokenCount: 25 }
+      }
+    ]);
+
+    const agent = new Agent({
+      name: 'coder',
+      llmProvider: provider,
+      toolRegistry: registry,
+      memoryStore,
+      maxSteps: 5
+    });
+
+    const result = await agent.run('Write full HTML', { conversationId: 'conv-continue' });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.steps, 2);
+    assert.equal(result.answer, '<html><body>Part 1 Part 2</body></html>');
+    assert.equal(result.agentsUsed.length, 1);
+    assert.equal(result.agentsUsed[0].name, 'coder');
+    assert.equal(result.agentFlow.length, 2);
+    assert.equal(result.agentFlow[0].status, 'continuing');
+    assert.equal(result.agentFlow[1].status, 'completed');
+  });
 });

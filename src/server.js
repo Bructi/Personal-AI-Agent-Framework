@@ -12,6 +12,9 @@ import { createManagerAgent } from './multiagent/manager.js';
 import { loadAgentCatalog, searchAgentCatalog, getAgentFromCatalog } from './agents/catalog.js';
 import { createDefaultConnectorRegistry } from './connectors/catalog.js';
 import { GoogleOAuthManager } from './connectors/oauthGoogle.js';
+import { fetchWebPage } from './tools/browser.js';
+import { listWorkflows, saveCustomWorkflow, deleteCustomWorkflow } from './workflows/catalog.js';
+import { listProjectFiles, readProjectFileSafe } from './tools/workspaceFiles.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -111,8 +114,13 @@ export function createAppServer({
   });
   const connectors = connectorRegistry ?? createDefaultConnectorRegistry({ config, fetchImpl, googleOAuth });
 
-  const buildAgent = async (mode, agentId = null) => {
+  const buildAgent = async (mode, agentId = null, { fast = false } = {}) => {
     const registry = await connectors.createCombinedToolRegistry(baseRegistry, store);
+    const commonOpts = {
+      maxSteps: config.maxSteps,
+      maxTokens: config.llm.maxTokens,
+      historyLimit: config.llm.historyLimit ?? null
+    };
     if (mode === 'multi') {
       return createManagerAgent({
         llmProvider: provider,
@@ -139,8 +147,8 @@ export function createAppServer({
         llmProvider: provider,
         toolRegistry: registry,
         memoryStore: store,
-        allowedTools: [...entry.allowedTools, ...enabledConnectorTools],
-        maxSteps: config.maxSteps
+        allowedTools: fast ? [] : [...entry.allowedTools, ...enabledConnectorTools],
+        ...commonOpts
       });
     }
     return new Agent({
@@ -148,7 +156,8 @@ export function createAppServer({
       llmProvider: provider,
       toolRegistry: registry,
       memoryStore: store,
-      maxSteps: config.maxSteps
+      ...(fast ? { allowedTools: [] } : {}),
+      ...commonOpts
     });
   };
 
@@ -195,8 +204,31 @@ export function createAppServer({
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/memory') {
+        const body = await readJsonBody(req);
+        if (typeof body.key !== 'string' || !body.key.trim()) {
+          sendJson(res, 400, { error: 'key must be a non-empty string' });
+          return;
+        }
+        const updated = await store.setMemoryKey(body.key.trim(), body.value ?? '');
+        sendJson(res, 200, { ok: true, ...updated });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/memory/')) {
+        const key = decodeURIComponent(pathname.slice('/api/memory/'.length));
+        if (!key.trim()) {
+          sendJson(res, 400, { error: 'key is required' });
+          return;
+        }
+        const result = await store.deleteMemoryKey(key);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/logs') {
-        const logs = await store.readToolLogs(50);
+        const limit = Number.parseInt(url.searchParams.get('limit') || '100', 10);
+        const logs = await store.readToolLogs(Number.isFinite(limit) && limit > 0 ? limit : 100);
         sendJson(res, 200, { logs });
         return;
       }
@@ -215,6 +247,59 @@ export function createAppServer({
           return;
         }
         sendJson(res, 200, conv);
+        return;
+      }
+
+      if (req.method === 'PATCH' && pathname.startsWith('/api/conversations/')) {
+        const id = decodeURIComponent(pathname.slice('/api/conversations/'.length));
+        const body = await readJsonBody(req);
+        if (typeof body.title !== 'string' || !body.title.trim()) {
+          sendJson(res, 400, { error: 'title must be a non-empty string' });
+          return;
+        }
+        const summary = await store.renameConversation(id, body.title);
+        sendJson(res, 200, { ok: true, conversation: summary });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/conversations/')) {
+        const id = decodeURIComponent(pathname.slice('/api/conversations/'.length));
+        const result = await store.deleteConversation(id);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/workflows') {
+        const workflows = await listWorkflows(config.dataDir);
+        sendJson(res, 200, { workflows });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/workflows') {
+        const body = await readJsonBody(req);
+        const workflow = await saveCustomWorkflow(config.dataDir, body);
+        sendJson(res, 200, { ok: true, workflow });
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/workflows/')) {
+        const id = decodeURIComponent(pathname.slice('/api/workflows/'.length));
+        const result = await deleteCustomWorkflow(config.dataDir, id);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/files') {
+        const query = url.searchParams.get('q') ?? '';
+        const files = await listProjectFiles(config.projectRoot, { query });
+        sendJson(res, 200, { files });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/files/read') {
+        const filePath = url.searchParams.get('path') ?? '';
+        const file = await readProjectFileSafe(config.projectRoot, filePath);
+        sendJson(res, 200, { ok: true, ...file });
         return;
       }
 
@@ -298,6 +383,62 @@ export function createAppServer({
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/browser/fetch') {
+        const body = await readJsonBody(req);
+        if (typeof body.url !== 'string' || !body.url.trim()) {
+          sendJson(res, 400, { error: 'url must be a non-empty string' });
+          return;
+        }
+        const page = await fetchWebPage(body.url, { fetchImpl });
+        sendJson(res, 200, { ok: true, ...page });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/chat/stream') {
+        const body = await readJsonBody(req);
+        if (typeof body.message !== 'string' || !body.message.trim()) {
+          sendJson(res, 400, { error: 'message must be a non-empty string' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        const abortController = new AbortController();
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            abortController.abort(new Error('Client disconnected'));
+          }
+        });
+        const writeEvent = (eventName, payload) => {
+          if (res.writableEnded || abortController.signal.aborted) return;
+          res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+        };
+        try {
+          const mode = body.mode === 'multi' ? 'multi' : 'single';
+          const agent = await buildAgent(mode, body.agentId ?? null, { fast: Boolean(body.fast) });
+          const result = await agent.run(body.message.trim(), {
+            ...(body.conversationId ? { conversationId: body.conversationId } : {}),
+            signal: abortController.signal,
+            onEvent: (ev) => writeEvent(ev.type, ev)
+          });
+          writeEvent('done', result);
+        } catch (err) {
+          if (abortController.signal.aborted || err?.name === 'AbortError') {
+            writeEvent('aborted', { aborted: true });
+          } else {
+            writeEvent('error', { error: err instanceof Error ? err.message : 'Streaming failed' });
+          }
+        } finally {
+          if (!res.writableEnded) {
+            res.end();
+          }
+        }
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/chat') {
         const body = await readJsonBody(req);
         if (typeof body.message !== 'string' || !body.message.trim()) {
@@ -305,7 +446,7 @@ export function createAppServer({
           return;
         }
         const mode = body.mode === 'multi' ? 'multi' : 'single';
-        const agent = await buildAgent(mode, body.agentId ?? null);
+        const agent = await buildAgent(mode, body.agentId ?? null, { fast: Boolean(body.fast) });
         const result = await agent.run(body.message.trim(), {
           ...(body.conversationId ? { conversationId: body.conversationId } : {})
         });

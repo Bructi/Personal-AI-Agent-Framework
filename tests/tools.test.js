@@ -8,6 +8,7 @@ import { evaluateMathExpression, createCalculatorTool } from '../src/tools/calcu
 import { createFileReaderTool } from '../src/tools/fileReader.js';
 import { createWebSearchTool } from '../src/tools/webSearch.js';
 import { createMemoryTools } from '../src/tools/memoryTools.js';
+import { createBrowserTool } from '../src/tools/browser.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 import { JsonMemoryStore } from '../src/memory/jsonMemory.js';
 
@@ -127,5 +128,35 @@ describe('Memory tools & ToolRegistry approval gate', () => {
     const deleteApproved = await registry.execute('memory_delete', { key: 'goal' }, { approved: true });
     assert.equal(deleteApproved.ok, true);
     assert.equal(deleteApproved.result.deleted, true);
+  });
+});
+
+describe('Browser tool (web_browse)', () => {
+  it('extracts title, clean text, and links from HTML pages', async () => {
+    const mockFetch = async () => ({
+      ok: true,
+      status: 200,
+      url: 'https://example.com/docs',
+      headers: new Map([['content-type', 'text/html; charset=utf-8']]),
+      text: async () =>
+        '<html><head><title>Example Docs</title><script>evil()</script></head>' +
+        '<body><h1>Welcome</h1><p>Read <a href="/guide">the guide</a>.</p></body></html>'
+    });
+
+    const browser = createBrowserTool({ fetchImpl: mockFetch });
+    const res = await browser.execute({ url: 'https://example.com/docs' });
+    assert.equal(res.title, 'Example Docs');
+    assert.ok(res.text.includes('Welcome'));
+    assert.ok(!res.text.includes('evil()'));
+    assert.equal(res.links.length, 1);
+    assert.equal(res.links[0].url, 'https://example.com/guide');
+  });
+
+  it('blocks localhost and private IP addresses to prevent SSRF', async () => {
+    const browser = createBrowserTool({ fetchImpl: async () => { throw new Error('Should not fetch'); } });
+    await assert.rejects(() => browser.execute({ url: 'http://127.0.0.1:3000/api/health' }), /blocked/i);
+    await assert.rejects(() => browser.execute({ url: 'http://localhost:8080' }), /blocked/i);
+    await assert.rejects(() => browser.execute({ url: 'http://192.168.1.10/admin' }), /blocked/i);
+    await assert.rejects(() => browser.execute({ url: 'file:///etc/passwd' }), /protocol/i);
   });
 });

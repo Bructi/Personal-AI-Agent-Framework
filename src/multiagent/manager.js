@@ -6,7 +6,7 @@ import { loadAgentCatalog, searchAgentCatalog, getAgentFromCatalog } from '../ag
 const SPECIALIST_PROMPTS = {
   researcher: [
     'You are the Researcher specialist.',
-    'Gather accurate facts using web_search, read_file, and memory_read.',
+    'Gather accurate facts using web_search, web_browse, read_file, and memory_read.',
     'Return concise, source-grounded findings.'
   ].join(' '),
   analyst: [
@@ -32,7 +32,7 @@ export function createSpecialistAgents({
       llmProvider,
       toolRegistry,
       memoryStore,
-      allowedTools: ['web_search', 'read_file', 'memory_read'],
+      allowedTools: ['web_search', 'web_browse', 'read_file', 'memory_read'],
       maxSteps
     }),
     analyst: new Agent({
@@ -149,14 +149,39 @@ export function createManagerAgent({
 
       const prompt = taskContext ? `${task}\n\nContext:\n${taskContext}` : task;
       const subConvId = `${execContext.conversationId ?? 'session'}_${specialist}_${crypto.randomUUID().slice(0, 8)}`;
-      const result = await target.run(prompt, { conversationId: subConvId });
+      const parentOnEvent = typeof execContext.onEvent === 'function' ? execContext.onEvent : null;
+      if (parentOnEvent) {
+        parentOnEvent({ type: 'delegate_start', parentAgent: 'manager', specialist, task });
+      }
+      const result = await target.run(prompt, {
+        conversationId: subConvId,
+        signal: execContext.signal ?? null,
+        onEvent: parentOnEvent
+          ? (ev) => {
+              if (ev.type === 'token' || ev.type === 'reasoning') return;
+              parentOnEvent({ ...ev, parentAgent: 'manager' });
+            }
+          : null
+      });
+      if (parentOnEvent) {
+        parentOnEvent({
+          type: 'delegate_end',
+          parentAgent: 'manager',
+          specialist,
+          status: result.status,
+          steps: result.steps
+        });
+      }
 
       return {
         specialist,
         status: result.status,
         answer: result.answer,
         steps: result.steps,
-        toolCalls: result.toolCalls
+        toolCalls: result.toolCalls,
+        agentsUsed: result.agentsUsed ?? [],
+        agentFlow: result.agentFlow ?? [],
+        usage: result.usage ?? {}
       };
     }
   });
@@ -165,13 +190,14 @@ export function createManagerAgent({
     name: 'manager',
     systemPrompt: [
       'You are the Manager Agent orchestrating a 200-agent specialist roster.',
-      'For simple research/math/writing tasks, you can delegate directly to researcher, analyst, or writer.',
-      'For specialized engineering, security, architecture, or ops tasks, call search_agents first to pick the best specialist ID, then delegate_task.',
-      'Synthesize specialist outputs into a clear, verified final response.'
+      'For simple research/math/writing tasks, delegate directly to researcher, analyst, or writer.',
+      'For specialized engineering, security, architecture, or ops tasks, call search_agents first if you are unsure of the specialist ID, then delegate_task.',
+      'When multiple subtasks are independent, invoke delegate_task calls in parallel in the same turn to save steps and tokens.',
+      'Keep delegated task instructions concise and synthesize specialist outputs into a clear, verified final response.'
     ].join(' '),
     llmProvider,
     toolRegistry: managerRegistry,
     memoryStore,
-    maxSteps
+    maxSteps: Math.max(maxSteps, 14)
   });
 }

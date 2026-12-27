@@ -131,4 +131,40 @@ describe('LLM Providers', () => {
     assert.equal(cfg.llm.model, 'gemini-2.5-flash');
     assert.equal(cfg.llm.geminiApiKey, 'test');
   });
+
+  it('OpenAICompatibleProvider.completeStream parses SSE content, reasoning, and tool_calls', async () => {
+    const ssePayload = [
+      'data: {"choices":[{"delta":{"reasoning_content":"Think"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"world"},"finish_reason":"stop"}]}\n\n',
+      'data: [DONE]\n\n'
+    ].join('');
+
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(ssePayload));
+        controller.close();
+      }
+    });
+
+    const provider = new OpenAICompatibleProvider({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:8129/v1',
+      model: 'lu/LFM2.5-2.6B-heretic-Q8_0',
+      fetchImpl: async () => new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    });
+
+    const tokens = [];
+    const reasoning = [];
+    const result = await provider.completeStream({
+      messages: [{ role: 'user', content: 'Hi' }],
+      onToken: (t) => tokens.push(t),
+      onReasoning: (r) => reasoning.push(r)
+    });
+
+    assert.equal(result.content, 'Hello world');
+    assert.equal(result.finishReason, 'stop');
+    assert.deepEqual(tokens, ['Hello ', 'world']);
+    assert.deepEqual(reasoning, ['Think']);
+  });
 });

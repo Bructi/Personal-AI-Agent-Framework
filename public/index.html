@@ -1,50 +1,244 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="obsidian">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Personal AI Agent Framework</title>
   <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <svg class="brand-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3" y="3" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
-        <rect x="13" y="3" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
-        <rect x="3" y="13" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2"/>
-        <circle cx="17" cy="17" r="4" fill="var(--primary)"/>
-      </svg>
-      <h1>Personal AI Agent</h1>
-      <span id="status-badge" class="badge">Connecting…</span>
-    </div>
+  <div class="ambient-bg" aria-hidden="true"></div>
 
-    <div class="controls">
-      <div class="segmented" role="group" aria-label="Agent mode">
-        <button type="button" class="seg-btn active" data-mode="single">Single Agent</button>
-        <button type="button" class="seg-btn" data-mode="multi">Multi-Agent</button>
+  <div class="studio-shell">
+    <!-- Left Navigation Rail -->
+    <aside id="sidebar" class="sidebar" aria-label="Workspace navigation">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="8" height="8" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+              <rect x="13" y="3" width="8" height="8" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+              <rect x="3" y="13" width="8" height="8" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+              <circle cx="17" cy="17" r="4" fill="var(--accent)"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Agent Atelier</h1>
+            <span id="status-badge" class="status-line">
+              <span class="status-dot"></span>
+              <span id="status-text">Connecting…</span>
+            </span>
+          </div>
+        </div>
+        <button id="sidebar-close-btn" type="button" class="icon-btn mobile-only" title="Close sidebar" aria-label="Close sidebar">✕</button>
       </div>
-      <select id="mode-select" class="sr-only" aria-hidden="true" tabindex="-1">
-        <option value="single">Single Agent</option>
-        <option value="multi">Multi-Agent Manager</option>
-      </select>
-      <button id="history-btn" type="button" class="btn-secondary">History</button>
-      <button id="connectors-btn" type="button" class="btn-secondary">Connectors (100)</button>
-      <button id="roster-btn" type="button" class="btn-secondary">Agents (200)</button>
-      <button id="inspector-toggle-btn" type="button" class="btn-secondary" title="Toggle Inspector panel">Hide Inspector</button>
-      <button id="theme-btn" type="button" class="btn-secondary" title="Switch theme">Linear Dark</button>
-      <button id="new-chat-btn" type="button" class="btn-secondary">New Session</button>
-    </div>
-  </header>
 
+      <div class="sidebar-actions">
+        <button id="new-chat-btn" type="button" class="btn-primary btn-full">
+          <span>+ New Session</span>
+        </button>
+        <div class="search-wrap">
+          <input id="session-search" type="search" placeholder="Filter sessions…" aria-label="Filter saved sessions" />
+        </div>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="rail-section">
+          <div class="rail-heading">
+            <span>Sessions</span>
+            <span id="sessions-count" class="rail-count">0</span>
+          </div>
+          <div id="sessions-list" class="sessions-list"></div>
+        </div>
+
+        <div class="rail-section">
+          <div class="rail-heading">
+            <span>Playbooks</span>
+            <button id="new-workflow-btn" type="button" class="rail-action-btn" title="Create custom playbook">+ New</button>
+          </div>
+          <div id="workflows-list" class="workflows-list"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-dock">
+        <button id="roster-btn" type="button" class="dock-btn">
+          <span class="dock-label">Agents</span>
+          <span class="dock-pill">200</span>
+        </button>
+        <button id="connectors-btn" type="button" class="dock-btn">
+          <span class="dock-label">Connectors</span>
+          <span class="dock-pill">100</span>
+        </button>
+        <button id="theme-btn" type="button" class="dock-btn" title="Switch visual theme">
+          <span class="dock-label">Theme</span>
+          <span id="theme-label" class="dock-pill">Obsidian</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Center Stage + Right Inspector -->
+    <div class="workspace-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebar-toggle-btn" type="button" class="icon-btn" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <line x1="9" y1="3" x2="9" y2="21"/>
+            </svg>
+          </button>
+
+          <div class="segmented" role="group" aria-label="Agent mode">
+            <button type="button" class="seg-btn active" data-mode="single">Single</button>
+            <button type="button" class="seg-btn" data-mode="multi">Multi-Agent</button>
+          </div>
+          <select id="mode-select" class="sr-only" aria-hidden="true" tabindex="-1">
+            <option value="single">Single Agent</option>
+            <option value="multi">Multi-Agent Manager</option>
+          </select>
+
+          <button id="active-agent-bar" type="button" class="hero-chip" title="Click to choose a specialist from 200 agents">
+            <span class="hero-chip-dot"></span>
+            <span id="active-agent-pill">Default Assistant</span>
+          </button>
+
+          <div id="multi-bar" class="multi-chip hidden">
+            <span class="hero-chip-dot multi"></span>
+            <span>Orchestrator · 200 Specialists</span>
+          </div>
+
+          <button id="fast-mode-btn" type="button" class="pill-toggle" aria-pressed="false" title="Skip tool schemas for faster replies">
+            Fast: Off
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <span id="session-tokens-pill" class="telemetry-pill hidden" title="Session token usage">0 tok</span>
+          <button id="cmd-palette-btn" type="button" class="btn-ghost-bar" title="Command Palette (Ctrl+K)">
+            <span>Search</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button id="browser-toggle-btn" type="button" class="btn-ghost-bar" title="Open built-in Browser">Browser</button>
+          <button id="inspector-toggle-btn" type="button" class="btn-ghost-bar" title="Toggle Inspector panel (Ctrl+I)">Inspector</button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="chat-panel" aria-label="Agent conversation">
+          <div id="messages" class="messages" role="log" aria-live="polite">
+            <div class="empty-state">
+              <div class="hero-badge">Personal AI Agent Studio</div>
+              <h2 class="hero-title">Orchestrate specialists, tools, and live integrations in one calm deck.</h2>
+              <p class="hero-subtitle">Summon any of 200 hero-codenamed agents, toggle 100 connectors, or launch a multi-agent playbook with full live execution telemetry.</p>
+
+              <div class="starter-grid">
+                <button type="button" class="starter-btn" data-prompt="Perform an architecture and security review of src/server.js and src/tools/fileReader.js, and draw a Mermaid flowchart." data-mode="multi">
+                  <span class="starter-title">Multi-Agent Architecture Review</span>
+                  <span class="starter-desc">Orchestrate Visionary &amp; Aegis with a Mermaid diagram</span>
+                </button>
+                <button type="button" class="starter-btn" data-prompt="Design and write a clean, self-contained HTML/CSS/JS interactive Pomodoro & Focus Dashboard inside a ```html code block.">
+                  <span class="starter-title">Interactive HTML Prototype</span>
+                  <span class="starter-desc">Generate and preview live in the built-in Browser</span>
+                </button>
+                <button type="button" class="starter-btn" data-prompt="Search Hacker News and GitHub for trending AI agent frameworks today, then summarize key insights in a table.">
+                  <span class="starter-title">Live Connector Intelligence</span>
+                  <span class="starter-desc">Query zero-key connectors for fresh developer news</span>
+                </button>
+                <button type="button" class="starter-btn" data-prompt="Calculate (42 * 18) + sqrt(144) and save the verified result under memory key 'last_benchmark'.">
+                  <span class="starter-title">Precision Math &amp; JSON Memory</span>
+                  <span class="starter-desc">Compute safely and persist structured state</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="approval-banner" class="approval-banner hidden" role="alert">
+            <div class="approval-text">
+              <strong>Approval required</strong>
+              <p id="approval-details"></p>
+            </div>
+            <div class="approval-actions">
+              <button id="approve-btn" type="button" class="btn-primary">Approve</button>
+              <button id="reject-btn" type="button" class="btn-danger">Reject</button>
+            </div>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer-shell">
+              <div id="autocomplete-popover" class="autocomplete-popover hidden" role="listbox" aria-label="Quick suggestions"></div>
+              <div id="attachments-bar" class="attachments-bar hidden"></div>
+              <form id="chat-form" class="chat-form">
+                <textarea id="prompt-input" rows="1" placeholder="Ask anything… Type @ for an agent, / for a playbook, or Ctrl+K to navigate" required></textarea>
+                <div class="composer-toolbar">
+                  <div class="composer-tools">
+                    <button id="attach-file-btn" type="button" class="composer-chip-btn" title="Attach a workspace file">+ File</button>
+                    <button id="mention-agent-btn" type="button" class="composer-chip-btn" title="Mention a specialist agent">@ Hero</button>
+                    <button id="slash-playbook-btn" type="button" class="composer-chip-btn" title="Insert a playbook">/ Playbook</button>
+                  </div>
+                  <div class="composer-submit">
+                    <button id="stop-btn" type="button" class="btn-stop hidden" title="Stop current run">Stop</button>
+                    <button id="send-btn" type="submit" class="btn-send" title="Send message (Enter)">
+                      <span>Send</span>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <line x1="12" y1="19" x2="12" y2="5"/>
+                        <polyline points="5 12 12 5 19 12"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector panel" tabindex="0"></div>
+
+        <aside class="inspector-panel" aria-label="Execution inspector">
+          <div class="inspector-header">
+            <div class="tabs" role="tablist">
+              <button class="tab active" data-tab="tools" role="tab" aria-selected="true">Trace</button>
+              <button class="tab" data-tab="browser" role="tab" aria-selected="false">Browser</button>
+              <button class="tab" data-tab="memory" role="tab" aria-selected="false">Memory</button>
+              <button class="tab" data-tab="logs" role="tab" aria-selected="false">Logs</button>
+              <button class="tab" data-tab="files" role="tab" aria-selected="false">Files</button>
+            </div>
+            <button id="refresh-btn" type="button" class="btn-ghost" title="Refresh inspector data">↻</button>
+          </div>
+
+          <div id="tab-tools" class="tab-content active"></div>
+
+          <div id="tab-browser" class="tab-content browser-tab">
+            <form id="browser-form" class="browser-bar">
+              <button id="browser-back-btn" type="button" class="btn-ghost" title="Back" disabled>&larr;</button>
+              <button id="browser-fwd-btn" type="button" class="btn-ghost" title="Forward" disabled>&rarr;</button>
+              <input id="browser-url-input" type="text" placeholder="https://example.com or preview HTML…" aria-label="Browser URL" />
+              <button id="browser-go-btn" type="submit" class="btn-primary">Go</button>
+              <button id="browser-view-btn" type="button" class="btn-ghost" title="Switch between Page and Reader view">Reader</button>
+            </form>
+            <div id="browser-meta" class="browser-meta">Enter a URL above or click Preview on any HTML code block.</div>
+            <iframe id="browser-frame" class="browser-frame hidden" sandbox="allow-scripts allow-forms" title="Built-in Browser Preview"></iframe>
+            <div id="browser-reader" class="browser-reader hidden"></div>
+          </div>
+
+          <div id="tab-memory" class="tab-content"></div>
+          <div id="tab-logs" class="tab-content"></div>
+          <div id="tab-files" class="tab-content"></div>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <!-- Connectors Modal -->
   <div id="connectors-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectors-title">
     <div class="modal-card">
       <div class="modal-head">
         <div>
           <h2 id="connectors-title">Plugins &amp; Connectors (100)</h2>
-          <p class="modal-sub">Enable external integrations for your agents. API keys stay strictly in .env; write actions require approval.</p>
+          <p class="modal-sub">Enable external integrations for your agents. Secrets stay strictly server-side; write actions require approval.</p>
         </div>
         <button id="connectors-close-btn" type="button" class="btn-secondary">Close</button>
       </div>
@@ -55,7 +249,7 @@
         <button id="google-auth-btn" type="button" class="btn-primary">Connect Google</button>
       </div>
       <div class="modal-filters">
-        <input id="connectors-search" type="search" placeholder="Search 100 connectors (e.g. GitHub, Context7, Slack, Supabase, Wikipedia)…" />
+        <input id="connectors-search" type="search" placeholder="Search 100 connectors (GitHub, Context7, Slack, Supabase, Wikipedia…)" />
         <select id="connectors-category">
           <option value="">All Categories</option>
         </select>
@@ -64,25 +258,13 @@
     </div>
   </div>
 
-  <div id="history-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <h2 id="history-title">Saved Conversations</h2>
-          <p class="modal-sub">All conversations are saved locally as JSON files. Click any session to resume it.</p>
-        </div>
-        <button id="history-close-btn" type="button" class="btn-secondary">Close</button>
-      </div>
-      <div id="history-grid" class="roster-grid"></div>
-    </div>
-  </div>
-
+  <!-- Agents Modal -->
   <div id="roster-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="roster-title">
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2 id="roster-title">Specialist Agent Roster</h2>
-          <p id="roster-subtitle" class="modal-sub">Select a specialist for Single-Agent mode, or use Multi-Agent Manager to orchestrate them automatically.</p>
+          <h2 id="roster-title">Specialist Agent Roster (200)</h2>
+          <p id="roster-subtitle" class="modal-sub">Summon any specialist for Single-Agent mode, or use Multi-Agent mode to orchestrate them automatically.</p>
         </div>
         <button id="roster-close-btn" type="button" class="btn-secondary">Close</button>
       </div>
@@ -97,80 +279,72 @@
     </div>
   </div>
 
-  <main class="layout">
-    <section class="chat-panel" aria-label="Agent conversation">
-      <div id="active-agent-bar" class="multi-bar">
-        <span class="multi-label">Active Agent:</span>
-        <span id="active-agent-pill" class="specialist-pill">Default Assistant (All Tools)</span>
-      </div>
-
-      <div id="multi-bar" class="multi-bar hidden">
-        <span class="multi-label">Orchestrator</span>
-        <span class="specialist-pill">200-Agent Roster Ready</span>
-        <span class="specialist-pill">search_agents</span>
-        <span class="specialist-pill">delegate_task</span>
-      </div>
-
-      <div id="messages" class="messages" role="log" aria-live="polite">
-        <div class="empty-state">
-          <h2>Ready to assist</h2>
-          <p>Run tasks with the Calculator, sandboxed File Reader, Web Search, and JSON Memory—or switch to Multi-Agent to delegate across specialists.</p>
-          <div class="starter-grid">
-            <button type="button" class="starter-btn" data-prompt="Calculate (42 * 18) + sqrt(144) using the calculator tool.">
-              <span class="starter-title">Calculator</span>
-              <span class="starter-desc">Compute (42 * 18) + sqrt(144)</span>
-            </button>
-            <button type="button" class="starter-btn" data-prompt="Read docs/PRD.md and summarize the core architecture.">
-              <span class="starter-title">Project File Reader</span>
-              <span class="starter-desc">Summarize docs/PRD.md</span>
-            </button>
-            <button type="button" class="starter-btn" data-prompt="Search the web for the latest Node.js 24 features.">
-              <span class="starter-title">Web Search</span>
-              <span class="starter-desc">Query Tavily for Node.js 24</span>
-            </button>
-            <button type="button" class="starter-btn" data-prompt="Save a memory key 'project_status' with value 'prototype_verified'.">
-              <span class="starter-title">JSON Memory</span>
-              <span class="starter-desc">Persist a key-value entry</span>
-            </button>
-          </div>
+  <!-- New Playbook Modal -->
+  <div id="workflow-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="workflow-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-head">
+        <div>
+          <h2 id="workflow-modal-title">Create Custom Playbook</h2>
+          <p class="modal-sub">Save a reusable single or multi-agent prompt template to your workspace.</p>
         </div>
+        <button id="workflow-close-btn" type="button" class="btn-secondary">Close</button>
       </div>
-
-      <div id="approval-banner" class="approval-banner hidden" role="alert">
-        <div class="approval-text">
-          <strong>Approval Required</strong>
-          <p id="approval-details"></p>
+      <form id="workflow-form" class="modal-form">
+        <label class="field-label">
+          <span>Playbook Name</span>
+          <input id="wf-name" type="text" placeholder="e.g. Weekly Dependency Audit" required />
+        </label>
+        <div class="field-row">
+          <label class="field-label">
+            <span>Category</span>
+            <input id="wf-category" type="text" placeholder="Engineering" value="Custom" />
+          </label>
+          <label class="field-label">
+            <span>Mode</span>
+            <select id="wf-mode">
+              <option value="multi">Multi-Agent Orchestrator</option>
+              <option value="single">Single Agent</option>
+            </select>
+          </label>
         </div>
-        <div class="approval-actions">
-          <button id="approve-btn" type="button" class="btn-primary">Approve</button>
-          <button id="reject-btn" type="button" class="btn-danger">Reject</button>
+        <label class="field-label">
+          <span>Description</span>
+          <input id="wf-desc" type="text" placeholder="Short summary of what this playbook produces" />
+        </label>
+        <label class="field-label">
+          <span>Prompt Template (use {{topic}} as placeholder)</span>
+          <textarea id="wf-prompt" rows="4" placeholder="Analyze {{topic}} and produce a structured action plan..." required></textarea>
+        </label>
+        <div class="modal-form-actions">
+          <button type="submit" class="btn-primary">Save Playbook</button>
         </div>
-      </div>
+      </form>
+    </div>
+  </div>
 
-      <div class="composer-wrap">
-        <form id="chat-form" class="chat-form">
-          <textarea id="prompt-input" rows="1" placeholder="Send an instruction… (Enter to send, Shift+Enter for newline)" required></textarea>
-          <button id="send-btn" type="submit" class="btn-primary">Send</button>
-        </form>
+  <!-- Command Palette (Ctrl+K) -->
+  <div id="cmd-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmd-card">
+      <div class="cmd-input-wrap">
+        <input id="cmd-input" type="search" placeholder="Jump to an agent, playbook, connector, session, file, or action…" autocomplete="off" />
+        <kbd>ESC</kbd>
       </div>
-    </section>
+      <div id="cmd-results" class="cmd-results"></div>
+    </div>
+  </div>
 
-    <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector panel" tabindex="0"></div>
-
-    <aside class="inspector-panel" aria-label="Execution inspector">
-      <div class="inspector-header">
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="tools" role="tab" aria-selected="true">Tool Trace</button>
-          <button class="tab" data-tab="memory" role="tab" aria-selected="false">JSON Memory</button>
-          <button class="tab" data-tab="logs" role="tab" aria-selected="false">Audit Logs</button>
-        </div>
-        <button id="refresh-btn" type="button" class="btn-ghost" title="Refresh memory & logs">Refresh</button>
+  <!-- Diagram Lightbox -->
+  <div id="lightbox-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Diagram preview">
+    <div class="modal-card lightbox-card">
+      <div class="modal-head">
+        <h2>Diagram Preview</h2>
+        <button id="lightbox-close-btn" type="button" class="btn-secondary">Close</button>
       </div>
-      <div id="tab-tools" class="tab-content active"></div>
-      <div id="tab-memory" class="tab-content"></div>
-      <div id="tab-logs" class="tab-content"></div>
-    </aside>
-  </main>
+      <div id="lightbox-body" class="lightbox-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/marked@14.1.4/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.0/dist/purify.min.js"></script>

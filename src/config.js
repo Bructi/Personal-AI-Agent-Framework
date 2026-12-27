@@ -6,10 +6,21 @@ import path from 'node:path';
  */
 export function loadConfig(env = process.env, projectRoot = process.cwd()) {
   const port = Number.parseInt(env.PORT || '3000', 10);
-  const maxSteps = Number.parseInt(env.MAX_AGENT_STEPS || '10', 10);
-  const dataDir = path.resolve(projectRoot, env.DATA_DIR || './data');
   const provider = (env.LLM_PROVIDER || 'openai').trim().toLowerCase();
-  const defaultModel = provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini';
+  const isLocal = provider === 'locallyuncensored' || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(env.LLM_BASE_URL || '');
+  const defaultMaxTokens = isLocal ? '2048' : '8192';
+  const maxSteps = Number.parseInt(env.MAX_AGENT_STEPS || '10', 10);
+  const maxTokens = Number.parseInt(env.LLM_MAX_TOKENS || defaultMaxTokens, 10);
+  const historyLimitRaw = env.MAX_HISTORY_MESSAGES ? Number.parseInt(env.MAX_HISTORY_MESSAGES, 10) : (isLocal ? 20 : 0);
+  const dataDir = path.resolve(projectRoot, env.DATA_DIR || './data');
+  const defaultModel = provider === 'gemini'
+    ? 'gemini-2.5-flash'
+    : provider === 'locallyuncensored'
+      ? 'lu/LFM2.5-2.6B-heretic-Q8_0'
+      : 'gpt-4o-mini';
+  const defaultBaseUrl = provider === 'locallyuncensored'
+    ? 'http://127.0.0.1:8129/v1'
+    : 'https://api.openai.com/v1';
 
   return Object.freeze({
     projectRoot: path.resolve(projectRoot),
@@ -20,9 +31,11 @@ export function loadConfig(env = process.env, projectRoot = process.cwd()) {
       provider,
       apiKey: (env.LLM_API_KEY || '').trim(),
       geminiApiKey: (env.GEMINI_API_KEY || env.LLM_API_KEY || '').trim(),
-      baseUrl: (env.LLM_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
+      baseUrl: (env.LLM_BASE_URL || defaultBaseUrl).trim().replace(/\/+$/, ''),
       model: (env.LLM_MODEL || defaultModel).trim(),
-      fallbackModel: (env.LLM_FALLBACK_MODEL || (provider === 'gemini' ? 'gemini-3.0-flash' : '')).trim()
+      fallbackModel: (env.LLM_FALLBACK_MODEL || (provider === 'gemini' ? 'gemini-3.0-flash' : '')).trim(),
+      maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 8192,
+      historyLimit: Number.isFinite(historyLimitRaw) && historyLimitRaw > 0 ? historyLimitRaw : null
     }),
     search: Object.freeze({
       provider: (env.SEARCH_PROVIDER || 'tavily').trim().toLowerCase(),

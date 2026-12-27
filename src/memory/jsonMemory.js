@@ -87,12 +87,46 @@ export class JsonMemoryStore {
     return ids.sort();
   }
 
+  async deleteConversation(conversationId) {
+    const filePath = this.conversationPath(conversationId);
+    try {
+      await fs.unlink(filePath);
+      return { id: sanitizeId(conversationId), deleted: true };
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return { id: sanitizeId(conversationId), deleted: false };
+      }
+      throw error;
+    }
+  }
+
+  async renameConversation(conversationId, title) {
+    if (typeof title !== 'string' || !title.trim()) {
+      throw new Error('Conversation title must be a non-empty string');
+    }
+    const existing = await this.getConversation(conversationId);
+    if (existing.messages.length === 0 && !existing.pendingApproval) {
+      throw new Error(`Conversation "${conversationId}" not found`);
+    }
+    const saved = await this.saveConversation({
+      ...existing,
+      customTitle: title.trim().slice(0, 120)
+    });
+    return {
+      id: saved.id,
+      title: saved.customTitle,
+      updatedAt: saved.updatedAt,
+      messageCount: saved.messages.length
+    };
+  }
+
   async listConversationSummaries() {
     const ids = await this.listConversations();
     const summaries = [];
+    const subConvPattern = /^[a-zA-Z0-9-]+_[a-z0-9-]+_[0-9a-f]{8}$/i;
     for (const id of ids) {
       // Skip internal multi-agent sub-conversations from top-level history
-      if (id.includes('_researcher_') || id.includes('_analyst_') || id.includes('_writer_')) {
+      if (id.includes('_researcher_') || id.includes('_analyst_') || id.includes('_writer_') || subConvPattern.test(id)) {
         continue;
       }
       const conv = await readJsonFile(this.conversationPath(id), null);
@@ -100,9 +134,12 @@ export class JsonMemoryStore {
         continue;
       }
       const firstUser = conv.messages.find((m) => m.role === 'user' && typeof m.content === 'string');
-      const title = firstUser
+      const fallbackTitle = firstUser
         ? firstUser.content.trim().slice(0, 64) + (firstUser.content.trim().length > 64 ? '…' : '')
         : id;
+      const title = typeof conv.customTitle === 'string' && conv.customTitle.trim()
+        ? conv.customTitle.trim()
+        : fallbackTitle;
       summaries.push({
         id: conv.id,
         title,

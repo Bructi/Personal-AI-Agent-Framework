@@ -103,5 +103,10 @@ describe('Multi-Agent Manager & Specialists', () => {
     assert.equal(result.toolCalls.length, 2);
     assert.equal(result.toolCalls[0].result.specialist, 'analyst');
     assert.equal(result.toolCalls[1].result.specialist, 'writer');
+    assert.deepEqual(
+      result.agentsUsed.map((a) => a.name),
+      ['manager', 'analyst', 'writer']
+    );
+    assert.ok(result.agentFlow.some((node) => node.type === 'tool' && node.specialist === 'analyst' && node.childFlow.length > 0));
   });
 });
