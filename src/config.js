@@ -7,7 +7,7 @@ import path from 'node:path';
 export function loadConfig(env = process.env, projectRoot = process.cwd()) {
   const port = Number.parseInt(env.PORT || '3000', 10);
   const provider = (env.LLM_PROVIDER || 'openai').trim().toLowerCase();
-  const isLocal = provider === 'locallyuncensored' || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(env.LLM_BASE_URL || '');
+  const isLocal = provider === 'llamacpp' || provider === 'locallyuncensored' || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(env.LLM_BASE_URL || '');
   const defaultMaxTokens = isLocal ? '2048' : '8192';
   const maxSteps = Number.parseInt(env.MAX_AGENT_STEPS || '10', 10);
   const maxTokens = Number.parseInt(env.LLM_MAX_TOKENS || defaultMaxTokens, 10);
@@ -15,12 +15,16 @@ export function loadConfig(env = process.env, projectRoot = process.cwd()) {
   const dataDir = path.resolve(projectRoot, env.DATA_DIR || './data');
   const defaultModel = provider === 'gemini'
     ? 'gemini-2.5-flash'
+    : provider === 'llamacpp'
+      ? 'claude-sonnet-5'
+      : provider === 'locallyuncensored'
+        ? 'lu/LFM2.5-2.6B-heretic-Q8_0'
+        : 'gpt-4o-mini';
+  const defaultBaseUrl = provider === 'llamacpp'
+    ? 'http://localhost:8081/v1'
     : provider === 'locallyuncensored'
-      ? 'lu/LFM2.5-2.6B-heretic-Q8_0'
-      : 'gpt-4o-mini';
-  const defaultBaseUrl = provider === 'locallyuncensored'
-    ? 'http://127.0.0.1:8129/v1'
-    : 'https://api.openai.com/v1';
+      ? 'http://127.0.0.1:8129/v1'
+      : 'https://api.openai.com/v1';
 
   return Object.freeze({
     projectRoot: path.resolve(projectRoot),

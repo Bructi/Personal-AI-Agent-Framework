@@ -132,6 +132,16 @@ describe('LLM Providers', () => {
     assert.equal(cfg.llm.geminiApiKey, 'test');
   });
 
+  it('loadConfig defaults to localhost:8081 and claude-sonnet-5 when LLM_PROVIDER=llamacpp', () => {
+    const cfg = loadConfig({ LLM_PROVIDER: 'llamacpp' });
+    assert.equal(cfg.llm.provider, 'llamacpp');
+    assert.equal(cfg.llm.baseUrl, 'http://localhost:8081/v1');
+    assert.equal(cfg.llm.model, 'claude-sonnet-5');
+    assert.equal(cfg.llm.maxTokens, 2048);
+    assert.equal(cfg.llm.historyLimit, 20);
+    assert.equal(createLLMProvider(cfg.llm).name, 'OpenAICompatibleProvider');
+  });
+
   it('OpenAICompatibleProvider.completeStream parses SSE content, reasoning, and tool_calls', async () => {
     const ssePayload = [
       'data: {"choices":[{"delta":{"reasoning_content":"Think"}}]}\n\n',
